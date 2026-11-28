@@ -1,0 +1,73 @@
+[
+  {
+    "slug": "neon-rickshaw-rush",
+    "title_en": "Neon Rickshaw Rush",
+    "title_bn": "নিয়ন রিকশা রাশ",
+    "desc_en": "Dodge buses and pick up passengers on a rainy neon Dhaka street.",
+    "desc_bn": "বৃষ্টিভেজা নিয়ন ঢাকার রাস্তায় বাস এড়িয়ে যাত্রী তুলুন।",
+    "category": "Arcade",
+    "tags": [
+      "runner",
+      "rickshaw",
+      "dhaka",
+      "one-touch"
+    ],
+    "controls": "Tap left/right, swipe-free; arrow keys / A D"
+  },
+  {
+    "slug": "ghuri-sky",
+    "title_en": "Ghuri Sky",
+    "title_bn": "ঘুড়ি স্কাই",
+    "desc_en": "Fly your kite and cut rival strings in a neon sky.",
+    "desc_bn": "নিয়ন আকাশে ঘুড়ি উড়িয়ে প্রতিপক্ষের সুতো কাটুন।",
+    "category": "Arcade",
+    "tags": [
+      "kite",
+      "one-touch",
+      "bangladesh"
+    ],
+    "controls": "Hold tap / mouse / Space / Up arrow"
+  },
+  {
+    "slug": "nouka-drift",
+    "title_en": "Nouka Drift",
+    "title_bn": "নৌকা ড্রিফট",
+    "desc_en": "Steer a river boat, catch hilsa and avoid obstacles.",
+    "desc_bn": "নদীতে নৌকা চালান, ইলিশ ধরুন, বাধা এড়ান।",
+    "category": "Skill",
+    "tags": [
+      "boat",
+      "river",
+      "hilsa"
+    ],
+    "controls": "Touch/mouse drag or arrow keys / A D"
+  },
+  {
+    "slug": "orbit-pulse",
+    "title_en": "Orbit Pulse",
+    "title_bn": "অরবিট পালস",
+    "desc_en": "Time your jumps between rings and dodge asteroids.",
+    "desc_bn": "কক্ষপথের মাঝে সময় মিলিয়ে লাফ দিন, গ্রহাণু এড়ান।",
+    "category": "Timing",
+    "tags": [
+      "space",
+      "one-touch",
+      "orbit"
+    ],
+    "controls": "Tap / click / Space"
+  },
+  {
+    "slug": "firefly-trail",
+    "title_en": "Firefly Trail",
+    "title_bn": "জোনাকি পথ",
+    "desc_en": "Repeat the glowing firefly pattern as it grows.",
+    "desc_bn": "জোনাকির আলোর ক্রম মনে রেখে আবার ট্যাপ করুন।",
+    "category": "Memory",
+    "tags": [
+      "memory",
+      "calm",
+      "night"
+    ],
+    "controls": "Tap fireflies or keys 1-5"
+  }
+]

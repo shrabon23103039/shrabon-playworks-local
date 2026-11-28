@@ -1,0 +1,61 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Gully Cricket</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#3a2316;color:#eee;font-family:system-ui,"Noto Sans Bengali","Nirmala UI","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+body{display:flex;align-items:center;justify-content:center}#w{position:relative;width:min(100vw,calc(100vh*.75));aspect-ratio:3/4}
+canvas{width:100%;height:100%;display:block;background:#f6c27a;border-radius:12px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(58,35,22,.9);border-radius:12px;text-align:center;padding:24px}
+button{background:#e8742a;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#lg{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px;background:rgba(0,0,0,.35);z-index:2}
+h1{margin:0;font-size:26px}p{margin:0;color:#b9b9d6;font-size:14px;line-height:1.6;max-width:300px}
+</style></head><body><div id="w"><canvas id="c"></canvas><button id="lg"></button><div id="ov"></div></div><script>
+const G='cricket',T={en:{title:'Gully Cricket',how:'Tap when the ball reaches the bat. Perfect timing is a SIX! You get 12 balls and 3 wickets.',runs:'Runs',balls:'Balls',wk:'Wkts',six:'SIX!',four:'FOUR!',two:'2 runs',one:'1 run',dot:'Dot ball',out:'BOWLED!'},bn:{title:'গলি ক্রিকেট',how:'বল ব্যাটের কাছে এলে ট্যাপ করুন। নিখুঁত টাইমিং মানেই ছক্কা! ১২ বল আর ৩ উইকেট।',runs:'রান',balls:'বল',wk:'উইকেট',six:'ছক্কা!',four:'চার!',two:'২ রান',one:'১ রান',dot:'ডট বল',out:'বোল্ড!'}};
+
+const B={en:{over:'Game over',score:'Score',best:'Best',again:'Play again',play:'Play'},bn:{over:'খেলা শেষ',score:'স্কোর',best:'সেরা',again:'আবার খেলুন',play:'খেলুন'}};
+for(const l in B)T[l]={...B[l],...T[l]};
+let L=new URLSearchParams(location.search).get('lang')=='bn'?'bn':'en';
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),W=360,H=480;
+c.width=W;c.height=H;
+const n=v=>L=='bn'?String(v).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]):v,tt=k=>T[L][k];
+let best=0,run=false,sc=0,last=0,ovs=null,ac;
+try{best=+localStorage.getItem('pw_'+G)||0}catch(e){}
+const K={};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow')||e.key==' ')e.preventDefault()});
+addEventListener('keyup',e=>{K[e.key]=0});
+const pt=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+function beep(f=440,d=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function show(h,pf,b){ovs=[h,pf,b];ov.style.display='flex';ov.innerHTML='<h1>'+tt(h)+'</h1><p>'+pf()+'</p><button id="b">'+tt(b)+'</button>';$('b').onclick=start}
+function hide(){ovs=null;ov.style.display='none'}
+function over(){run=false;if(sc>best){best=sc;try{localStorage.setItem('pw_'+G,best)}catch(e){}}show('over',()=>tt('score')+': '+n(sc)+' · '+tt('best')+': '+n(best),'again')}
+function go(step,draw){run=true;last=performance.now();const f=q=>{if(!run)return;const dt=Math.min(.05,(q-last)/1000);last=q;step(dt);draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function ui(){$('lg').textContent=L=='en'?'বাংলা':'EN';document.documentElement.lang=L}
+$('lg').onclick=()=>{L=L=='en'?'bn':'en';ui();if(ovs)show(...ovs)};
+
+let ph,bt,dur,bl,wk,msg,mt,sw=0,bx0,res=0;
+function start(){sc=0;bl=0;wk=0;hide();nb();go(step,draw)}
+function nb(){ph='bowl';bt=0;dur=1.15-Math.min(.5,bl*.045)+Math.random()*.15;bx0=(Math.random()-.5)*50;sw=0;msg='';res=0}
+function fin(r){ph='res';mt=.9;bl++;res=r}
+function hit(){if(!run||ph!='bowl'||sw)return;sw=.25;const e=Math.abs(bt-.94);let r=0;
+if(e<.025){r=6;msg='six'}else if(e<.05){r=4;msg='four'}else if(e<.08){r=2;msg='two'}else if(e<.12){r=1;msg='one'}
+else if(bt<.94){msg='dot'}else{wk++;msg='out';beep(110,.3);fin(0);return}
+sc+=r;beep(500+r*80,.12);fin(r)}
+function step(dt){sw=Math.max(0,sw-dt);
+if(ph=='bowl'){bt+=dt/dur;if(bt>1.08){wk++;msg='out';beep(110,.3);fin(0)}}
+else{mt-=dt;if(mt<=0){if(bl>=12||wk>=3)over();else nb()}}}
+function draw(){const g=x.createLinearGradient(0,0,0,170);g.addColorStop(0,'#5db7f0');g.addColorStop(1,'#fbd9a0');x.fillStyle=g;x.fillRect(0,0,W,H);
+x.fillStyle='#b5523b';x.fillRect(0,70,66,H);x.fillRect(W-66,70,66,H);
+x.strokeStyle='#8c3d2b';x.lineWidth=1;for(let y=70;y<H;y+=16){x.beginPath();x.moveTo(0,y);x.lineTo(66,y);x.moveTo(W-66,y);x.lineTo(W,y);x.stroke()}
+x.fillStyle='#d2ab70';x.beginPath();x.moveTo(66,110);x.lineTo(W-66,110);x.lineTo(W,H);x.lineTo(0,H);x.closePath();x.fill();
+x.fillStyle='#b58a52';x.beginPath();x.moveTo(160,118);x.lineTo(200,118);x.lineTo(250,H);x.lineTo(110,H);x.closePath();x.fill();
+x.fillStyle='#2e5aa8';x.fillRect(174,100,12,22);x.fillStyle='#f0c9a0';x.beginPath();x.arc(180,95,6,0,7);x.fill();
+x.fillStyle='#f4e6c8';[172,180,188].forEach(a=>x.fillRect(a,424,4,36));
+x.fillStyle='#d62828';
+if(ph=='bowl'){x.beginPath();x.arc(180+bx0*(1-bt)*.3,125+bt*270,4+bt*10,0,7);x.fill()}
+else if(res>0){const q=.9-mt;x.beginPath();x.arc(180+q*(res==6?150:res==4?-170:60),380-q*380,Math.max(2,10-q*8),0,7);x.fill()}
+x.fillStyle='#2e5aa8';x.fillRect(168,396,24,40);x.fillStyle='#f0c9a0';x.beginPath();x.arc(180,388,7,0,7);x.fill();
+x.save();x.translate(196,412);x.rotate(sw>0?-.3-(1-sw/.25)*1.8:.5);x.fillStyle='#e0b66c';x.fillRect(-3,-36,7,36);x.restore();
+x.font='bold 15px system-ui';x.fillStyle='#1a2a40';x.fillText(tt('runs')+' '+n(sc),12,26);x.textAlign='center';x.fillText(tt('balls')+' '+n(bl)+'/'+n(12),180,26);x.textAlign='right';x.fillText(tt('wk')+' '+n(wk)+'/'+n(3),W-12,26);
+if(ph=='res'){x.font='bold 40px system-ui';x.textAlign='center';x.lineWidth=5;x.strokeStyle='#3a2316';x.fillStyle=res>=4?'#ffd86b':msg=='out'?'#ff6a6a':'#fff';x.strokeText(tt(msg),180,260);x.fillText(tt(msg),180,260)}
+x.textAlign='left'}
+c.addEventListener('pointerdown',hit);addEventListener('keydown',e=>{if(e.key==' '||e.key=='Enter'||e.key=='ArrowUp')hit()});
+
+ui();x.fillStyle='#f6c27a';x.fillRect(0,0,W,H);show('title',()=>tt('how'),'play');
+</script></body></html>

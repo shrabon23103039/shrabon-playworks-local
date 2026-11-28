@@ -1,0 +1,72 @@
+[
+  {
+    "slug": "gully-cricket",
+    "title_en": "Gully Cricket",
+    "title_bn": "গলি ক্রিকেট",
+    "desc_en": "Time your shot in a sunny street alley. Hit sixes!",
+    "desc_bn": "রোদেলা গলিতে সঠিক সময়ে ব্যাট চালান। ছক্কা মারুন!",
+    "category": "Sports",
+    "tags": [
+      "cricket",
+      "timing",
+      "one-touch"
+    ],
+    "controls": "Tap / click / Space"
+  },
+  {
+    "slug": "carrom-challenge",
+    "title_en": "Carrom Challenge",
+    "title_bn": "ক্যারম চ্যালেঞ্জ",
+    "desc_en": "Flick the striker and pocket coins in 12 shots.",
+    "desc_bn": "১২টি শটে স্ট্রাইকার মেরে গুটি পকেটে ফেলুন।",
+    "category": "Board",
+    "tags": [
+      "carrom",
+      "physics",
+      "aim"
+    ],
+    "controls": "Drag back and release; drag baseline to move striker"
+  },
+  {
+    "slug": "kabaddi-dash",
+    "title_en": "Kabaddi Dash",
+    "title_bn": "কাবাডি ডাশ",
+    "desc_en": "Raid the defenders, touch them and get home before your breath ends.",
+    "desc_bn": "ডিফেন্ডারদের ছুঁয়ে দম ফুরানোর আগে ঘরে ফিরুন।",
+    "category": "Sports",
+    "tags": [
+      "kabaddi",
+      "action",
+      "bangladesh"
+    ],
+    "controls": "Hold to run, drag / arrows to steer"
+  },
+  {
+    "slug": "chand-putt",
+    "title_en": "Chand Putt",
+    "title_bn": "চাঁদ পাট",
+    "desc_en": "Moon mini golf with walls and gravity wells.",
+    "desc_bn": "দেয়াল আর মহাকর্ষ কূপসহ চাঁদের মিনি গলফ।",
+    "category": "Physics",
+    "tags": [
+      "golf",
+      "space",
+      "levels"
+    ],
+    "controls": "Pull back and release"
+  },
+  {
+    "slug": "bazaar-stack",
+    "title_en": "Bazaar Stack",
+    "title_bn": "বাজার স্ট্যাক",
+    "desc_en": "Stack crates high above a sunset market.",
+    "desc_bn": "সূর্যাস্তের বাজারে বাক্স সাজিয়ে সবচেয়ে উঁচু টাওয়ার বানান।",
+    "category": "Arcade",
+    "tags": [
+      "stacking",
+      "timing",
+      "one-touch"
+    ],
+    "controls": "Tap / click / Space"
+  }
+]
