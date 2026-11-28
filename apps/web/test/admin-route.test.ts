@@ -16,6 +16,12 @@ test("private admin route uses a non-default randomized prefix", () => {
   assert.equal(adminRoutes.editGame("abc"), `${ADMIN_BASE_PATH}/games/abc/edit`);
   assert.equal(adminRoutes.previewGame("abc"), `${ADMIN_BASE_PATH}/games/abc/preview`);
   assert.equal(adminRoutes.revisions("abc"), `${ADMIN_BASE_PATH}/games/abc/revisions`);
+  assert.equal(adminRoutes.uploadWizard(), `${ADMIN_BASE_PATH}/upload`);
+  assert.equal(adminRoutes.bulkImport(), `${ADMIN_BASE_PATH}/import`);
+  assert.equal(adminRoutes.categories(), `${ADMIN_BASE_PATH}/categories`);
+  assert.equal(adminRoutes.tags(), `${ADMIN_BASE_PATH}/tags`);
+  assert.equal(adminRoutes.collections(), `${ADMIN_BASE_PATH}/collections`);
+  assert.equal(adminRoutes.auditLog(), `${ADMIN_BASE_PATH}/audit`);
 });
 
 test("legacy /admin app routes are removed so Next.js returns 404 and new routes exist", () => {
@@ -30,6 +36,12 @@ test("legacy /admin app routes are removed so Next.js returns 404 and new routes
     "games/[id]/edit/page.tsx",
     "games/[id]/preview/page.tsx",
     "games/[id]/revisions/page.tsx",
+    "upload/page.tsx",
+    "import/page.tsx",
+    "categories/page.tsx",
+    "tags/page.tsx",
+    "collections/page.tsx",
+    "audit/page.tsx",
   ]) {
     assert.equal(existsSync(resolve(baseDir, file)), true, `Missing ${file}`);
   }
@@ -40,13 +52,17 @@ test("public navigation and SEO files do not expose the private admin route", ()
   assert.equal(siteShell.includes(ADMIN_BASE_PATH), false);
   assert.equal(siteShell.includes("/admin"), false);
   assert.equal(existsSync(resolve(webRoot, "public/robots.txt")), false);
-  assert.equal(existsSync(resolve(webRoot, "src/app/robots.ts")), false);
-  assert.equal(existsSync(resolve(webRoot, "src/app/sitemap.ts")), false);
+  const robotsTs = readFileSync(resolve(webRoot, "src/app/robots.ts"), "utf8");
+  const sitemapTs = readFileSync(resolve(webRoot, "src/app/sitemap.ts"), "utf8");
+  assert.equal(robotsTs.includes(ADMIN_BASE_PATH), false);
+  assert.equal(robotsTs.includes("/admin"), false);
+  assert.equal(sitemapTs.includes(ADMIN_BASE_PATH), false);
+  assert.equal(sitemapTs.includes("/admin"), false);
 });
 
 test("API server continues enforcing requireAdmin and requireCsrf on /api/v1/admin", () => {
-  const apiServer = readFileSync(resolve(webRoot, "../api/src/server.ts"), "utf8");
-  assert.equal(apiServer.includes("adminRouter.use(requireAdmin)"), true);
-  assert.equal(apiServer.includes("requireCsrf(request, response, next)"), true);
-  assert.equal(apiServer.includes('api.use("/admin", adminRouter)'), true);
+  const apiApp = readFileSync(resolve(webRoot, "../api/src/app.ts"), "utf8");
+  assert.equal(apiApp.includes("adminRouter.use(requireAdmin)"), true);
+  assert.equal(apiApp.includes("requireCsrf(request, response, next)"), true);
+  assert.equal(apiApp.includes('api.use("/admin", adminRouter)'), true);
 });

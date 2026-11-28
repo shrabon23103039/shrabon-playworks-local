@@ -3,38 +3,34 @@
 import { Expand, Heart, Maximize2, Minimize2, Play, RotateCw, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { trackEvent } from "@/lib/api";
-import { GameArtwork } from "./game-artwork";
+import { isSupportedEntryPath, sandboxAttributesForEntry } from "@/lib/player-sandbox";
+import { GameCover } from "./game-cover";
 import { useFavorites, useLocale } from "./locale-provider";
 
 const gameOrigin = process.env.NEXT_PUBLIC_GAME_ORIGIN ?? "http://localhost:4002";
-const PACKAGE_ENTRY_PATTERN = /^\/packages\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/index\.html$/i;
-
-function isSupportedEntryPath(entryPath: string): boolean {
-  return (
-    entryPath === "/games/meteor-dash/index.html" ||
-    entryPath === "/games/orbit-memory/index.html" ||
-    PACKAGE_ENTRY_PATTERN.test(entryPath)
-  );
-}
 
 export function GamePlayer({
   entryPath,
   slug,
   categorySlug,
   gameTitle,
+  orientation = "landscape",
 }: {
   entryPath: string;
   slug: string;
   categorySlug?: string;
   gameTitle: string;
+  orientation?: "portrait" | "landscape" | "any";
 }) {
   const { locale, t } = useLocale();
   const { favorites, toggleFavorite, recordRecentPlay } = useFavorites();
+  const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [theater, setTheater] = useState(false);
   const [version, setVersion] = useState(0);
 
@@ -48,6 +44,14 @@ export function GamePlayer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [theater]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
 
   function start() {
     if (!isSupportedEntryPath(entryPath)) {
@@ -67,26 +71,45 @@ export function GamePlayer({
     start();
   }
 
-  async function fullscreen() {
-    const frame = frameRef.current;
-    if (!frame) return;
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+        setFullscreenError(false);
+      } catch {
+        setFullscreenError(true);
+      }
+      return;
+    }
+    const target = frameRef.current ?? stageRef.current;
+    if (!target) return;
     if (!document.fullscreenEnabled) {
       setFullscreenError(true);
       return;
     }
     try {
-      await frame.requestFullscreen();
+      await target.requestFullscreen();
       setFullscreenError(false);
     } catch {
+      if (stageRef.current && target !== stageRef.current) {
+        try {
+          await stageRef.current.requestFullscreen();
+          setFullscreenError(false);
+          return;
+        } catch {
+          // fall through to error state
+        }
+      }
       setFullscreenError(true);
     }
   }
 
   const src = `${gameOrigin}${entryPath}?lang=${locale}`;
+  const stageClass = `player-stage${orientation === "portrait" ? " is-portrait" : orientation === "any" ? " is-flexible" : ""}`;
 
   return (
     <div className={`player-wrap${theater ? " is-theater" : ""}`}>
-      <div className="player-stage">
+      <div ref={stageRef} className={stageClass}>
         {error && !started ? (
           <div className="player-overlay player-error" role="alert">
             <p>{t("playerError")}</p>
@@ -103,7 +126,7 @@ export function GamePlayer({
               className="game-frame"
               src={src}
               title={gameTitle}
-              sandbox="allow-scripts"
+              sandbox={sandboxAttributesForEntry(entryPath)}
               allow="fullscreen"
               referrerPolicy="no-referrer"
               onLoad={() => {
@@ -133,7 +156,7 @@ export function GamePlayer({
         ) : (
           <div className="player-start-backdrop">
             <div className="player-start-art" aria-hidden="true">
-              <GameArtwork slug={slug} categorySlug={categorySlug} />
+              <GameCover slug={slug} categorySlug={categorySlug} priority />
             </div>
             <button className="player-start" type="button" onClick={start}>
               <span className="play-orb" aria-hidden="true">
@@ -187,9 +210,15 @@ export function GamePlayer({
             <span>{theater ? t("exitTheater") : t("theaterMode")}</span>
           </button>
 
-          <button className="player-control" type="button" onClick={() => void fullscreen()} disabled={!started}>
-            <Maximize2 size={15} aria-hidden="true" />
-            <span>{t("fullscreen")}</span>
+          <button
+            className={`player-control${isFullscreen ? " is-active" : ""}`}
+            type="button"
+            aria-pressed={isFullscreen}
+            onClick={() => void toggleFullscreen()}
+            disabled={!started}
+          >
+            {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+            <span>{isFullscreen ? t("exitFullscreen") : t("fullscreen")}</span>
           </button>
         </div>
       </div>

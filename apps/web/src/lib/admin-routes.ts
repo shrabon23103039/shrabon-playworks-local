@@ -8,4 +8,10 @@ export const adminRoutes = {
   editGame: (id: string) => `${ADMIN_BASE_PATH}/games/${id}/edit`,
   previewGame: (id: string) => `${ADMIN_BASE_PATH}/games/${id}/preview`,
   revisions: (id: string) => `${ADMIN_BASE_PATH}/games/${id}/revisions`,
+  uploadWizard: () => `${ADMIN_BASE_PATH}/upload`,
+  bulkImport: () => `${ADMIN_BASE_PATH}/import`,
+  categories: () => `${ADMIN_BASE_PATH}/categories`,
+  tags: () => `${ADMIN_BASE_PATH}/tags`,
+  collections: () => `${ADMIN_BASE_PATH}/collections`,
+  auditLog: () => `${ADMIN_BASE_PATH}/audit`,
 } as const;

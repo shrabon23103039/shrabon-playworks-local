@@ -17,20 +17,22 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { localizedText } from "@/lib/localization";
-import type { Category, Game } from "@/lib/types";
+import type { Category, Game, PublicCollection } from "@/lib/types";
 import { useFavorites, useLocale } from "./locale-provider";
-import { GameArtwork } from "./game-artwork";
+import { GameCover } from "./game-cover";
 import { GameGrid } from "./game-grid";
 import { SiteShell } from "./site-shell";
 import { EmptyState, GameGridSkeleton } from "./ui-primitives";
 
 type CatalogResponse = { games: Game[] };
 type CategoryResponse = { categories: Category[] };
+type CollectionsResponse = { collections: PublicCollection[] };
 type HomeState = {
   attempt: number;
   status: "loading" | "ready" | "error";
   games: Game[];
   categories: Category[];
+  collections: PublicCollection[];
   gamesFailed: boolean;
   categoriesFailed: boolean;
 };
@@ -50,6 +52,7 @@ export function HomePage() {
     status: "loading",
     games: [],
     categories: [],
+    collections: [],
     gamesFailed: false,
     categoriesFailed: false,
   });
@@ -57,12 +60,14 @@ export function HomePage() {
   useEffect(() => {
     let active = true;
     Promise.allSettled([
-      apiRequest<CatalogResponse>("/games?limit=12"),
+      apiRequest<CatalogResponse>("/games?limit=24"),
       apiRequest<CategoryResponse>("/categories"),
-    ]).then(([gamesResult, categoryResult]) => {
+      apiRequest<CollectionsResponse>("/collections?withGames=true"),
+    ]).then(([gamesResult, categoryResult, collectionsResult]) => {
       if (!active) return;
       const games = gamesResult.status === "fulfilled" ? gamesResult.value.games : [];
       const categories = categoryResult.status === "fulfilled" ? categoryResult.value.categories : [];
+      const collections = collectionsResult.status === "fulfilled" ? collectionsResult.value.collections : [];
       const gamesFailed = gamesResult.status === "rejected";
       const categoriesFailed = categoryResult.status === "rejected";
       setState({
@@ -70,6 +75,7 @@ export function HomePage() {
         status: gamesFailed && categoriesFailed ? "error" : "ready",
         games,
         categories,
+        collections,
         gamesFailed,
         categoriesFailed,
       });
@@ -82,7 +88,9 @@ export function HomePage() {
   const loading = state.attempt !== retry || state.status === "loading";
   const games = state.games;
   const categories = state.categories;
-  const spotlight = games[0] ?? null;
+  const collections = state.collections;
+  const featuredGames = useMemo(() => games.filter((game) => game.featured), [games]);
+  const spotlight = featuredGames[0] ?? games[0] ?? null;
   const spotlightTitle = spotlight ? localizedText(spotlight.title, locale).text : "";
   const spotlightDesc = spotlight ? localizedText(spotlight.shortDescription, locale).text : "";
 
@@ -140,7 +148,13 @@ export function HomePage() {
           {spotlight ? (
             <Link className="spotlight-card" href={`/games/${spotlight.slug}`}>
               <div className="spotlight-media">
-                <GameArtwork slug={spotlight.slug} categorySlug={spotlight.categorySlug} />
+                <GameCover
+                  slug={spotlight.slug}
+                  categorySlug={spotlight.categorySlug}
+                  thumbnailPath={spotlight.thumbnailPath}
+                  priority
+                  activePreview
+                />
                 <span className="spotlight-badge">
                   <Sparkles size={13} aria-hidden="true" />
                   {t("featuredBadge")}
@@ -160,7 +174,7 @@ export function HomePage() {
           ) : (
             <div className="spotlight-card">
               <div className="spotlight-media">
-                <GameArtwork slug="meteor-dash" categorySlug="arcade" />
+                <GameCover slug="meteor-dash" categorySlug="arcade" priority />
                 <span className="spotlight-badge">
                   <Gamepad2 size={13} aria-hidden="true" />
                   {t("studio")}
@@ -198,6 +212,26 @@ export function HomePage() {
           </section>
         )}
 
+        {featuredGames.length > 0 && (
+          <section className="section-block" aria-labelledby="featured-shelves-title">
+            <div className="section-heading">
+              <div>
+                <span className="section-eyebrow">
+                  <Sparkles size={14} aria-hidden="true" />
+                  {t("featuredBadge")}
+                </span>
+                <h2 id="featured-shelves-title">{t("featuredGamesTitle")}</h2>
+                <p>{t("featuredGamesCopy")}</p>
+              </div>
+              <Link className="text-link" href="/games?sort=featured">
+                <span>{t("seeAll")}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+            <GameGrid games={featuredGames} />
+          </section>
+        )}
+
         <section className="section-block" aria-labelledby="featured-title">
           <div className="section-heading">
             <div>
@@ -229,6 +263,25 @@ export function HomePage() {
             <EmptyState message={t("emptyGames")} />
           )}
         </section>
+
+        {collections.filter((col) => (col.games?.length ?? 0) > 0).map((col) => (
+          <section className="section-block" key={col.slug} aria-labelledby={`col-${col.slug}`}>
+            <div className="section-heading">
+              <div>
+                <span className="section-eyebrow">{t("collectionsHeading")}</span>
+                <h2 id={`col-${col.slug}`}>{localizedText(col.title, locale).text}</h2>
+                {col.description?.en && (
+                  <p>{localizedText({ en: col.description.en, bn: col.description.bn }, locale).text}</p>
+                )}
+              </div>
+              <Link className="text-link" href={`/collections/${col.slug}`}>
+                <span>{t("seeAll")}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
+            <GameGrid games={col.games ?? []} />
+          </section>
+        ))}
 
         {favoriteGames.length > 0 && (
           <section className="section-block" aria-labelledby="favorites-home-title">

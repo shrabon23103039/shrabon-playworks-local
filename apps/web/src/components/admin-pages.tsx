@@ -8,18 +8,26 @@ import {
   Check,
   Eye,
   EyeOff,
+  FileCode2,
+  FolderKanban,
   History,
+  Layers,
   LayoutDashboard,
   List,
   LogOut,
-  Maximize2,
+  Monitor,
   Plus,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Tags,
+  Upload,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { adminRoutes } from "@/lib/admin-routes";
 import { adminMutationHeaders, apiRequest } from "@/lib/api";
 import { formatDisplayDate } from "@/lib/localization";
+import { resolveAdminPreviewPath, sandboxAttributesForEntry } from "@/lib/player-sandbox";
 import type { AdminIdentity, Category, Game, Locale } from "@/lib/types";
 import { useLocale } from "./locale-provider";
 import { LanguageSwitcher } from "./site-shell";
@@ -35,6 +43,8 @@ type AdminGame = Game & {
   categoryId: string;
   categorySlug: string;
   categoryName?: Record<Locale, string>;
+  packageType?: "single_html" | "zip_bundle";
+  featured?: boolean;
   updatedAt: string;
   validatedAt: string | null;
 };
@@ -110,35 +120,13 @@ function AdminChrome({ children }: { children: ReactNode }) {
     <div className="admin-shell">
       <header className="admin-header">
         <div className="admin-header-inner">
-          <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-            <Link className="brand" href={adminRoutes.dashboard()}>
-              <span className="brand-mark"><ShieldCheck size={18} aria-hidden="true" /></span>
-              <span className="brand-copy">
-                <strong>{t("brand")}</strong>
-                <small>{t("adminTitle")}</small>
-              </span>
-            </Link>
-            <nav className="admin-nav" aria-label={t("adminTitle")}>
-              <Link aria-current={pathname === adminRoutes.dashboard() ? "page" : undefined} href={adminRoutes.dashboard()}>
-                <LayoutDashboard size={15} aria-hidden="true" />
-                <span>{t("adminOverview")}</span>
-              </Link>
-              <Link
-                aria-current={pathname === adminRoutes.games() ? "page" : undefined}
-                href={adminRoutes.games()}
-              >
-                <List size={15} aria-hidden="true" />
-                <span>{t("adminGames")}</span>
-              </Link>
-              <Link
-                aria-current={pathname === adminRoutes.newGame() ? "page" : undefined}
-                href={adminRoutes.newGame()}
-              >
-                <Plus size={15} aria-hidden="true" />
-                <span>{t("createGame")}</span>
-              </Link>
-            </nav>
-          </div>
+          <Link className="brand" href={adminRoutes.dashboard()}>
+            <span className="brand-mark"><ShieldCheck size={18} aria-hidden="true" /></span>
+            <span className="brand-copy">
+              <strong>{t("brand")}</strong>
+              <small>{t("adminTitle")}</small>
+            </span>
+          </Link>
 
           <div className="header-actions">
             <Link className="button button-ghost button-sm admin-portal-link" href="/">
@@ -161,25 +149,79 @@ function AdminChrome({ children }: { children: ReactNode }) {
             <List size={14} aria-hidden="true" />
             <span>{t("adminGames")}</span>
           </Link>
-          <Link aria-current={pathname === adminRoutes.newGame() ? "page" : undefined} href={adminRoutes.newGame()}>
-            <Plus size={14} aria-hidden="true" />
-            <span>{t("createGame")}</span>
+          <Link aria-current={pathname === adminRoutes.uploadWizard() ? "page" : undefined} href={adminRoutes.uploadWizard()}>
+            <Upload size={14} aria-hidden="true" />
+            <span>{t("navUploadWizard")}</span>
           </Link>
-          <Link href="/">
-            <ArrowUpRight size={14} aria-hidden="true" />
-            <span>{t("backToPortal")}</span>
+          <Link aria-current={pathname === adminRoutes.bulkImport() ? "page" : undefined} href={adminRoutes.bulkImport()}>
+            <FileCode2 size={14} aria-hidden="true" />
+            <span>{t("navBulkImport")}</span>
+          </Link>
+          <Link aria-current={pathname === adminRoutes.categories() ? "page" : undefined} href={adminRoutes.categories()}>
+            <FolderKanban size={14} aria-hidden="true" />
+            <span>{t("navCategories")}</span>
+          </Link>
+          <Link aria-current={pathname === adminRoutes.tags() ? "page" : undefined} href={adminRoutes.tags()}>
+            <Tags size={14} aria-hidden="true" />
+            <span>{t("navTags")}</span>
+          </Link>
+          <Link aria-current={pathname === adminRoutes.collections() ? "page" : undefined} href={adminRoutes.collections()}>
+            <Layers size={14} aria-hidden="true" />
+            <span>{t("navCollections")}</span>
+          </Link>
+          <Link aria-current={pathname === adminRoutes.auditLog() ? "page" : undefined} href={adminRoutes.auditLog()}>
+            <History size={14} aria-hidden="true" />
+            <span>{t("navAuditLog")}</span>
           </Link>
         </nav>
       </header>
-      <main className="admin-page">
-        {error && <p className="form-error" role="alert" style={{ marginBottom: 16 }}>{t("operationFailure")}</p>}
-        {children}
-      </main>
+      <div className="admin-layout">
+        <aside className="admin-sidebar" aria-label={t("adminTitle")}>
+          <nav className="admin-sidebar-nav">
+            <Link aria-current={pathname === adminRoutes.dashboard() ? "page" : undefined} href={adminRoutes.dashboard()}>
+              <LayoutDashboard size={16} aria-hidden="true" />
+              <span>{t("adminOverview")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.games() ? "page" : undefined} href={adminRoutes.games()}>
+              <List size={16} aria-hidden="true" />
+              <span>{t("adminGames")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.uploadWizard() ? "page" : undefined} href={adminRoutes.uploadWizard()}>
+              <Upload size={16} aria-hidden="true" />
+              <span>{t("navUploadWizard")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.bulkImport() ? "page" : undefined} href={adminRoutes.bulkImport()}>
+              <FileCode2 size={16} aria-hidden="true" />
+              <span>{t("navBulkImport")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.categories() ? "page" : undefined} href={adminRoutes.categories()}>
+              <FolderKanban size={16} aria-hidden="true" />
+              <span>{t("navCategories")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.tags() ? "page" : undefined} href={adminRoutes.tags()}>
+              <Tags size={16} aria-hidden="true" />
+              <span>{t("navTags")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.collections() ? "page" : undefined} href={adminRoutes.collections()}>
+              <Layers size={16} aria-hidden="true" />
+              <span>{t("navCollections")}</span>
+            </Link>
+            <Link aria-current={pathname === adminRoutes.auditLog() ? "page" : undefined} href={adminRoutes.auditLog()}>
+              <History size={16} aria-hidden="true" />
+              <span>{t("navAuditLog")}</span>
+            </Link>
+          </nav>
+        </aside>
+        <main className="admin-page">
+          {error && <p className="form-error" role="alert" style={{ marginBottom: 16 }}>{t("operationFailure")}</p>}
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
 
-function AdminGuard({ children }: { children: (identity: AdminIdentity) => ReactNode }) {
+export function AdminGuard({ children }: { children: (identity: AdminIdentity) => ReactNode }) {
   const router = useRouter();
   const { t } = useLocale();
   const [identity, setIdentity] = useState<AdminIdentity | null>(null);
@@ -249,7 +291,7 @@ export function AdminLoginPage() {
         <LanguageSwitcher />
       </div>
       <section className="admin-card">
-        <h1 className="admin-heading" style={{ fontSize: 28 }}>{t("loginTitle")}</h1>
+        <h1 className="admin-heading admin-heading-login">{t("loginTitle")}</h1>
         <p>{t("loginCopy")}</p>
         <form className="contact-form" onSubmit={submit}>
           <label>
@@ -301,14 +343,21 @@ export function AdminDashboardPage() {
 function AdminDashboardContent({ identity }: { identity: AdminIdentity }) {
   const { locale, t } = useLocale();
   const [games, setGames] = useState<AdminGame[]>([]);
+  const [recentEvents, setRecentEvents] = useState<Array<{ id: string; action: string; targetType: string; createdAt: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     let active = true;
-    apiRequest<AdminGamesResponse>("/admin/games")
-      .then(({ games: rows }) => {
-        if (active) setGames(rows);
+    Promise.all([
+      apiRequest<AdminGamesResponse>("/admin/games?limit=50"),
+      apiRequest<{ events: Array<{ id: string; action: string; targetType: string; createdAt: string }> }>("/admin/audit-events?limit=6").catch(() => ({ events: [] })),
+    ])
+      .then(([{ games: rows }, { events }]) => {
+        if (active) {
+          setGames(rows);
+          setRecentEvents(events);
+        }
       })
       .catch(() => {
         if (active) setError(true);
@@ -341,9 +390,9 @@ function AdminDashboardContent({ identity }: { identity: AdminIdentity }) {
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <Link className="button button-secondary" href={adminRoutes.games()}>
-            <List size={15} aria-hidden="true" />
-            <span>{t("adminGames")}</span>
+          <Link className="button button-secondary" href={adminRoutes.uploadWizard()}>
+            <Upload size={15} aria-hidden="true" />
+            <span>{t("navUploadWizard")}</span>
           </Link>
           <Link className="button button-primary" href={adminRoutes.newGame()}>
             <Plus size={15} aria-hidden="true" />
@@ -424,6 +473,27 @@ function AdminDashboardContent({ identity }: { identity: AdminIdentity }) {
           </table>
         </div>
       </section>
+
+      <section className="section-block" style={{ marginTop: 28 }}>
+        <div className="admin-toolbar">
+          <h2 style={{ margin: 0 }}>{t("recentActivity")}</h2>
+          <Link className="text-link" href={adminRoutes.auditLog()}>
+            <span>{t("seeAll")}</span>
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="admin-card">
+          {recentEvents.map((ev) => (
+            <div className="revision-row" key={ev.id}>
+              <div>
+                <strong><code>{ev.action}</code></strong>
+                <small>{ev.targetType} · {formatDisplayDate(ev.createdAt, locale)}</small>
+              </div>
+            </div>
+          ))}
+          {!recentEvents.length && <p style={{ margin: 0 }}>{t("emptyGames")}</p>}
+        </div>
+      </section>
     </>
   );
 }
@@ -435,16 +505,25 @@ export function AdminGamesPage() {
 function AdminGamesContent() {
   const { locale, t } = useLocale();
   const [games, setGames] = useState<AdminGame[]>([]);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [packageFilter, setPackageFilter] = useState<string>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     let active = true;
-    apiRequest<AdminGamesResponse>("/admin/games")
-      .then(({ games: rows }) => {
-        if (active) setGames(rows);
+    Promise.all([
+      apiRequest<AdminGamesResponse>("/admin/games?limit=100"),
+      apiRequest<CategoryResponse>("/admin/categories"),
+    ])
+      .then(([gamesRes, catsRes]) => {
+        if (!active) return;
+        setGames(gamesRes.games);
+        setCategories(catsRes.categories);
       })
       .catch(() => {
         if (active) setError(true);
@@ -455,18 +534,33 @@ function AdminGamesContent() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reload]);
+
+  async function toggleFeatured(game: AdminGame) {
+    try {
+      await apiRequest(`/admin/games/${game.id}/featured`, {
+        method: "PATCH",
+        headers: adminMutationHeaders(),
+        body: JSON.stringify({ featured: !game.featured }),
+      });
+      setReload((value) => value + 1);
+    } catch {
+      setError(true);
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return games.filter((game) => {
       if (statusFilter !== "all" && game.status !== statusFilter) return false;
+      if (categoryFilter !== "all" && game.categorySlug !== categoryFilter) return false;
+      if (packageFilter !== "all" && (game.packageType ?? "zip_bundle") !== packageFilter) return false;
       if (!q) return true;
       const enTitle = (game.title?.en ?? "").toLowerCase();
       const bnTitle = (game.title?.bn ?? "").toLowerCase();
       return game.slug.toLowerCase().includes(q) || enTitle.includes(q) || bnTitle.includes(q);
     });
-  }, [games, search, statusFilter]);
+  }, [games, search, statusFilter, categoryFilter, packageFilter]);
 
   return (
     <>
@@ -475,10 +569,16 @@ function AdminGamesContent() {
           <h1 className="admin-heading">{t("adminGames")}</h1>
           <p className="admin-subtitle" style={{ marginBottom: 0 }}>{t("adminDashboardSubtitle")}</p>
         </div>
-        <Link className="button button-primary" href={adminRoutes.newGame()}>
-          <Plus size={16} aria-hidden="true" />
-          <span>{t("createGame")}</span>
-        </Link>
+        <div className="row-actions">
+          <Link className="button button-secondary" href={adminRoutes.uploadWizard()}>
+            <Upload size={16} aria-hidden="true" />
+            <span>{t("navUploadWizard")}</span>
+          </Link>
+          <Link className="button button-primary" href={adminRoutes.newGame()}>
+            <Plus size={16} aria-hidden="true" />
+            <span>{t("createGame")}</span>
+          </Link>
+        </div>
       </div>
 
       <div className="admin-filters">
@@ -501,6 +601,27 @@ function AdminGamesContent() {
           <option value="draft">{t("draft")}</option>
           <option value="unpublished">{t("unpublished")}</option>
           <option value="archived">{t("archived")}</option>
+        </select>
+        <select
+          className="admin-filter-select"
+          value={categoryFilter}
+          onChange={(event) => setCategoryFilter(event.target.value)}
+          aria-label={t("categoryLabel")}
+        >
+          <option value="all">{t("allCategoriesFilter")}</option>
+          {categories.map((cat) => (
+            <option key={cat.slug} value={cat.slug}>{cat.name?.[locale] ?? cat.name?.en}</option>
+          ))}
+        </select>
+        <select
+          className="admin-filter-select"
+          value={packageFilter}
+          onChange={(event) => setPackageFilter(event.target.value)}
+          aria-label={t("buildLabel")}
+        >
+          <option value="all">{t("allPackageTypes")}</option>
+          <option value="single_html">{t("packageSingleHtml")}</option>
+          <option value="zip_bundle">{t("packageZipBundle")}</option>
         </select>
       </div>
 
@@ -535,6 +656,9 @@ function AdminGamesContent() {
                       <Link href={adminRoutes.editGame(game.id)}>{t("edit")}</Link>
                       <Link href={adminRoutes.previewGame(game.id)}>{t("preview")}</Link>
                       <Link href={adminRoutes.revisions(game.id)}>{t("revisions")}</Link>
+                      <button type="button" className="text-button" onClick={() => void toggleFeatured(game)}>
+                        {game.featured ? t("unfeatureGame") : t("featureGame")}
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -942,6 +1066,8 @@ function AdminPreviewContent({ gameId }: { gameId: string }) {
   const { locale, t } = useLocale();
   const [game, setGame] = useState<Game | null>(null);
   const [previewToken, setPreviewToken] = useState<string>();
+  const [previewFrame, setPreviewFrame] = useState<"phone" | "desktop">("desktop");
+  const [previewLang, setPreviewLang] = useState<Locale>(locale);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -961,14 +1087,7 @@ function AdminPreviewContent({ gameId }: { gameId: string }) {
     };
   }, [gameId]);
 
-  const packageId = /^\/packages\/([0-9a-f-]{36})\/index\.html$/i.exec(game?.entryPath ?? "")?.[1];
-  const entryPath = game
-    ? packageId
-      ? previewToken
-        ? `/preview/${packageId}/${encodeURIComponent(previewToken)}/index.html`
-        : undefined
-      : game.entryPath
-    : undefined;
+  const entryPath = game ? resolveAdminPreviewPath(game.entryPath, previewToken) : undefined;
 
   return (
     <>
@@ -985,18 +1104,46 @@ function AdminPreviewContent({ gameId }: { gameId: string }) {
             </p>
           )}
         </div>
+        {game && (
+          <div className="row-actions">
+            <button
+              type="button"
+              className={`button button-sm ${previewFrame === "phone" ? "button-primary" : "button-secondary"}`}
+              onClick={() => setPreviewFrame("phone")}
+            >
+              <Smartphone size={14} aria-hidden="true" />
+              <span>{t("previewPhone")}</span>
+            </button>
+            <button
+              type="button"
+              className={`button button-sm ${previewFrame === "desktop" ? "button-primary" : "button-secondary"}`}
+              onClick={() => setPreviewFrame("desktop")}
+            >
+              <Monitor size={14} aria-hidden="true" />
+              <span>{t("previewDesktop")}</span>
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-sm"
+              onClick={() => setPreviewLang((prev) => (prev === "en" ? "bn" : "en"))}
+            >
+              <span>{previewLang.toUpperCase()}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <p className="form-error" role="alert">{t("adminError")}</p>}
       {game && !entryPath && <p className="form-error" role="alert">{t("adminError")}</p>}
       {game && entryPath && (
         <div className="player-wrap">
-          <div className="player-stage">
+          <div className={previewFrame === "phone" ? "preview-frame-phone" : "player-stage"}>
             <iframe
+              key={`${entryPath}-${previewLang}`}
               className="game-frame"
-              src={`${process.env.NEXT_PUBLIC_GAME_ORIGIN ?? "http://localhost:4002"}${entryPath}?lang=${locale}`}
+              src={`${process.env.NEXT_PUBLIC_GAME_ORIGIN ?? "http://localhost:4002"}${entryPath}?lang=${previewLang}`}
               title={game.title?.[locale] ?? game.title?.en ?? "Private game preview"}
-              sandbox="allow-scripts"
+              sandbox={sandboxAttributesForEntry(game.entryPath)}
               allow="fullscreen"
               referrerPolicy="no-referrer"
             />
@@ -1008,7 +1155,7 @@ function AdminPreviewContent({ gameId }: { gameId: string }) {
             </div>
             <div className="player-toolbar-actions">
               <span className="status-pill draft">
-                <Maximize2 size={12} aria-hidden="true" />
+                <Sparkles size={12} aria-hidden="true" />
                 <span>{t("preview")}</span>
               </span>
             </div>
