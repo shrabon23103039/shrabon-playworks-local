@@ -46,7 +46,7 @@ button { font: inherit; }
 h1 { margin: 0; font-size: clamp(26px, 5vw, 40px); letter-spacing: -.04em; }
 .help { margin: 8px 0 0; color: #a5a7ba; font-size: 14px; line-height: 1.65; }
 .arena { position: relative; overflow: hidden; border: 1px solid #30334b; border-radius: 16px; background: #10111b; }
-canvas { display: block; width: 100%; aspect-ratio: 12 / 7; }
+canvas { display: block; width: 100%; aspect-ratio: 12 / 7; touch-action: none; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: rgb(16 17 27 / 55%); }
 .overlay.hidden { display: none; }
 .overlay-card { max-width: 320px; text-align: center; }
