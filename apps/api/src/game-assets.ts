@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { Transform } from "node:stream";
@@ -10,6 +10,7 @@ import yauzl from "yauzl";
 import type { GameAssetStorage, GameStorageFile } from "./game-storage.js";
 
 export const MAX_GAME_ARCHIVE_BYTES = 15 * 1024 * 1024;
+export const MAX_SINGLE_HTML_BYTES = 1024 * 1024;
 const MAX_EXPANDED_BYTES = 50 * 1024 * 1024;
 const MAX_FILES = 500;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -26,11 +27,41 @@ const PackageManifest = z.object({
 }).strict();
 
 export class GamePackageError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly report?: SingleHtmlValidationReport,
+  ) {
     super(message);
     this.name = "GamePackageError";
   }
 }
+
+export type SingleHtmlValidationReport = {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  bytes: number;
+  sha256: string;
+  checks: {
+    utf8: boolean;
+    sizeOk: boolean;
+    doctypeOrHtml: boolean;
+    viewport: boolean;
+    zeroExternalNetwork: boolean;
+    safeApis: boolean;
+    hasLangHandling: boolean;
+    hasLocalStorageTryCatch: boolean;
+    hasCanvas: boolean;
+  };
+};
+
+export type StagedSingleHtmlPackage = {
+  id: string;
+  entryPath: string;
+  contentHash: string;
+  size: number;
+  report: SingleHtmlValidationReport;
+};
 
 export type StagedGamePackage = {
   id: string;
@@ -244,4 +275,154 @@ export async function unpublishGamePackage(storage: GameAssetStorage, id: string
 
 export async function discardStagedGamePackage(storage: GameAssetStorage, id: string): Promise<void> {
   await storage.discardStagedPackage(id);
+}
+
+const SINGLE_HTML_EXTERNAL_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\bsrc\s*=\s*(?:["']\s*(?:https?:|\/\/)|(?:https?:|\/\/))/i, label: "External src URL is not allowed." },
+  { pattern: /\bhref\s*=\s*(?:["']\s*(?:https?:|\/\/)|(?:https?:|\/\/))/i, label: "External href URL is not allowed." },
+  { pattern: /url\(\s*["']?\s*(?:https?:|\/\/)/i, label: "External CSS url() is not allowed." },
+  { pattern: /@import\b/i, label: "CSS @import is not allowed." },
+  { pattern: /<meta[^>]+http-equiv\s*=\s*["']?\s*refresh\b/i, label: "Meta refresh redirect is not allowed." },
+  { pattern: /\bfetch\s*\(/, label: "fetch() is not allowed." },
+  { pattern: /\bXMLHttpRequest\b/, label: "XMLHttpRequest is not allowed." },
+  { pattern: /\bWebSocket\b/, label: "WebSocket is not allowed." },
+  { pattern: /navigator\.sendBeacon\b/, label: "navigator.sendBeacon is not allowed." },
+  { pattern: /\bimport\s*\(/, label: "Dynamic import() is not allowed." },
+  {
+    pattern: /(?:window|globalThis|self|top|parent)\s*\[\s*["'`](?:fetch|XMLHttpRequest|WebSocket|sendBeacon)["'`]\s*\]/,
+    label: "Computed network API access is not allowed.",
+  },
+];
+
+const SINGLE_HTML_DANGEROUS_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /<iframe\b/i, label: "Nested <iframe> elements are not allowed." },
+  { pattern: /<object\b/i, label: "<object> elements are not allowed." },
+  { pattern: /<embed\b/i, label: "<embed> elements are not allowed." },
+  { pattern: /<form\b/i, label: "<form> elements are not allowed." },
+  { pattern: /\beval\s*\(/, label: "eval() is not allowed." },
+  { pattern: /new\s+Function\s*\(/, label: "new Function() is not allowed." },
+  { pattern: /document\.cookie\b/, label: "document.cookie access is not allowed." },
+  { pattern: /window\.top\b/, label: "window.top access is not allowed." },
+  { pattern: /window\.parent\b/, label: "window.parent access is not allowed." },
+  { pattern: /parent\.postMessage\b/, label: "parent.postMessage is not allowed." },
+  {
+    pattern: /(?:window|globalThis|self|top|parent)\s*\[\s*["'`](?:eval|Function|top|parent|document)["'`]\s*\]/,
+    label: "Computed dangerous API access is not allowed.",
+  },
+  {
+    pattern: /document\s*\[\s*["'`]cookie["'`]\s*\]/,
+    label: "Computed document.cookie access is not allowed.",
+  },
+];
+
+export function validateSingleHtml(htmlBytes: Buffer): SingleHtmlValidationReport {
+  const bytes = htmlBytes.length;
+  const sha256 = createHash("sha256").update(htmlBytes).digest("hex");
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const sizeOk = bytes >= 1 && bytes <= MAX_SINGLE_HTML_BYTES;
+  if (!sizeOk) {
+    errors.push("The HTML game file must be between 1 byte and 1 MiB.");
+  }
+
+  let utf8 = true;
+  let text = "";
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(htmlBytes);
+    if (text.includes("\0")) {
+      utf8 = false;
+      errors.push("The HTML game file contains null bytes.");
+    }
+  } catch {
+    utf8 = false;
+    errors.push("The HTML game file must be valid UTF-8.");
+  }
+
+  const doctypeOrHtml = utf8 && /^\s*(<!doctype\s+html\b|<html\b)/i.test(text);
+  if (utf8 && !doctypeOrHtml) {
+    errors.push("The HTML game file must begin with <!doctype html> or <html>.");
+  }
+
+  const viewport = utf8 && /<meta[^>]+name\s*=\s*["']viewport["']/i.test(text);
+  if (utf8 && !viewport) {
+    errors.push("The HTML game file must include a <meta name=\"viewport\"> tag.");
+  }
+
+  let zeroExternalNetwork = true;
+  let safeApis = true;
+  if (utf8) {
+    for (const rule of SINGLE_HTML_EXTERNAL_PATTERNS) {
+      if (rule.pattern.test(text)) {
+        zeroExternalNetwork = false;
+        errors.push(rule.label);
+      }
+    }
+    for (const rule of SINGLE_HTML_DANGEROUS_PATTERNS) {
+      if (rule.pattern.test(text)) {
+        safeApis = false;
+        errors.push(rule.label);
+      }
+    }
+  }
+
+  const hasLangHandling = utf8 && (/URLSearchParams/i.test(text) || /\blang\b/i.test(text));
+  if (utf8 && !hasLangHandling) {
+    warnings.push("No ?lang parameter handling detected.");
+  }
+
+  const hasLocalStorageTryCatch = utf8 && /try\s*\{[\s\S]*?localStorage[\s\S]*?\}\s*catch/i.test(text);
+  if (utf8 && !hasLocalStorageTryCatch) {
+    warnings.push("No try/catch around localStorage detected.");
+  }
+
+  const hasCanvas = utf8 && /<canvas\b/i.test(text);
+  if (utf8 && !hasCanvas) {
+    warnings.push("No <canvas> element detected.");
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    bytes,
+    sha256,
+    checks: {
+      utf8,
+      sizeOk,
+      doctypeOrHtml,
+      viewport,
+      zeroExternalNetwork,
+      safeApis,
+      hasLangHandling,
+      hasLocalStorageTryCatch,
+      hasCanvas,
+    },
+  };
+}
+
+export async function stageSingleHtmlPackage(
+  htmlBytes: Buffer,
+  storage: GameAssetStorage,
+): Promise<StagedSingleHtmlPackage> {
+  const report = validateSingleHtml(htmlBytes);
+  if (!report.valid) {
+    throw new GamePackageError(report.errors[0] ?? "The HTML game file failed validation.", report);
+  }
+
+  const id = randomUUID();
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), "playworks-single-"));
+  try {
+    await writeFile(resolve(temporaryDirectory, "index.html"), htmlBytes, { flag: "wx" });
+    await storage.stagePackage(id, temporaryDirectory, [{ path: "index.html", size: htmlBytes.length }]);
+    return {
+      id,
+      entryPath: `/single/${id}/index.html`,
+      contentHash: report.sha256,
+      size: htmlBytes.length,
+      report,
+    };
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 }
