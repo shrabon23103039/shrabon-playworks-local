@@ -190,6 +190,27 @@ function createStudioMockPool() {
       return { rowCount: 1, rows: [] };
     }
 
+    if (normalized === "SELECT id, slug FROM categories") {
+      return {
+        rowCount: 1,
+        rows: [{ id: "00000000-0000-4000-8000-000000000020", slug: "arcade" }],
+      };
+    }
+
+    if (normalized === "SELECT id, slug FROM games") {
+      return {
+        rowCount: 1,
+        rows: [{ id: GAME_ID, slug: "studio-test-game" }],
+      };
+    }
+
+    if (normalized.startsWith("INSERT INTO games")) {
+      return {
+        rowCount: 1,
+        rows: [{ id: "00000000-0000-4000-8000-000000000099" }],
+      };
+    }
+
     if (normalized.includes("FROM daily_analytics_aggregates") && normalized.includes("GROUP BY event_date")) {
       return { rowCount: 1, rows: [{ date: "2026-11-30", eventType: "game_launch", count: "12" }] };
     }
@@ -271,7 +292,7 @@ test("inspectGameZipArchive detects single-game and multi-game ZIPs and rejects 
   const traversalZip = createZip([
     { name: "../evil.html", content: "<!doctype html><title>Bad</title>" },
   ]);
-  await assert.rejects(() => inspectGameZipArchive(traversalZip), /invalid relative path/i);
+  await assert.rejects(() => inspectGameZipArchive(traversalZip), /invalid or unreadable entry|invalid relative path/i);
 });
 
 test("stageGameFiles and stageGamePackageFromZip stage multiple files and subfolder ZIPs cleanly", async () => {
@@ -475,6 +496,171 @@ test("Studio HTTP routes handle inspect, files upload, thumbnail upload/serve, a
     const membersBody = await getMembersRes.json() as { games: Array<{ id: string }> };
     assert.equal(membersBody.games.length, 1);
     assert.equal(membersBody.games[0]?.id, GAME_ID);
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    await rm(storageRoot, { recursive: true, force: true });
+  }
+});
+
+test("ZIP inspect, single-game upload, and bulk import ignore .md/.txt docs while rejecting unknown extensions with exact filename", async () => {
+  const storageRoot = await mkdtemp(resolve(tmpdir(), "playworks-studio-docs-"));
+  const storage = new LocalGameAssetStorage(storageRoot);
+  const { pool } = createStudioMockPool();
+  const config: ApiConfig = {
+    NODE_ENV: "test",
+    API_PORT: 0,
+    DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/playworks",
+    WEB_ORIGIN: "http://127.0.0.1:3000",
+    GAME_STORAGE_DRIVER: "local",
+    GAME_ASSET_DIR: storageRoot,
+    GAME_STORAGE_S3_REGION: "eu-central-003",
+    GAME_PREVIEW_TOKEN_SECRET: "studio-preview-secret-1234567890",
+    SESSION_TTL_HOURS: 12,
+    CONTACT_FROM: "",
+    CONTACT_TO: "",
+  };
+  const app = await createApiApp({ pool, config, gameAssetStorage: storage });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolveReady) => server.once("listening", resolveReady));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}/api/v1`;
+  const authHeaders = {
+    cookie: `sp_session=${SESSION_TOKEN}; sp_csrf=${CSRF_TOKEN}`,
+    "x-csrf-token": CSRF_TOKEN,
+  };
+
+  try {
+    // 1. Single-game ZIP with root index.html + README.md + V2-AUDIT.md + assets/README.txt
+    const singleZipWithDocs = createZip([
+      { name: "README.md", content: "# Game Bundle" },
+      { name: "V2-AUDIT.md", content: "# Audit Notes" },
+      { name: "index.html", content: "<!doctype html><html><title>Neon Runner</title></html>" },
+      { name: "main.js", content: "console.log('run');" },
+      { name: "assets/README.txt", content: "Asset credits" },
+      { name: "assets/icon.png", content: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
+    ]);
+
+    const inspectSingleRes = await fetch(`${base}/admin/uploads/inspect`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream" },
+      body: new Uint8Array(singleZipWithDocs),
+    });
+    assert.equal(inspectSingleRes.status, 200);
+    const inspectSingleBody = await inspectSingleRes.json() as {
+      mode: string;
+      totalFiles: number;
+      candidates: Array<{ rootPath: string; fileCount: number }>;
+    };
+    assert.equal(inspectSingleBody.mode, "single");
+    assert.equal(inspectSingleBody.totalFiles, 3);
+    assert.equal(inspectSingleBody.candidates[0]?.rootPath, "");
+
+    const stageSingleRes = await fetch(`${base}/admin/games/${GAME_ID}/assets/zip-root?allowMissingManifest=1`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/zip" },
+      body: new Uint8Array(singleZipWithDocs),
+    });
+    assert.equal(stageSingleRes.status, 201);
+    const stageSingleBody = await stageSingleRes.json() as { assetId: string; entryPath: string; fileCount: number };
+    assert.match(stageSingleBody.entryPath, /^\/packages\/[0-9a-f-]{36}\/index\.html$/);
+    // index.html, main.js, assets/icon.png (no .md or .txt staged)
+    assert.equal(stageSingleBody.fileCount, 3);
+    assert.equal(await storage.getStagedObject(stageSingleBody.assetId, "README.md"), null);
+    assert.equal(await storage.getStagedObject(stageSingleBody.assetId, "V2-AUDIT.md"), null);
+    assert.equal(await storage.getStagedObject(stageSingleBody.assetId, "assets/README.txt"), null);
+    assert.notEqual(await storage.getStagedObject(stageSingleBody.assetId, "index.html"), null);
+
+    // 2. Multi-game bundle ZIP with root README.md, V2-AUDIT.md, and per-game assets/README.txt
+    const multiBundleZip = createZip([
+      { name: "README.md", content: "# Multi-Game Bundle" },
+      { name: "V2-AUDIT.md", content: "# Audit" },
+      { name: "alpha/index.html", content: "<html><title>Alpha</title></html>" },
+      { name: "alpha/app.js", content: "console.log('alpha');" },
+      { name: "alpha/assets/README.txt", content: "Alpha credits" },
+      { name: "beta/index.html", content: "<html><title>Beta</title></html>" },
+      { name: "beta/app.js", content: "console.log('beta');" },
+      { name: "beta/assets/README.txt", content: "Beta credits" },
+    ]);
+
+    const inspectMultiRes = await fetch(`${base}/admin/uploads/inspect`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream" },
+      body: new Uint8Array(multiBundleZip),
+    });
+    assert.equal(inspectMultiRes.status, 200);
+    const inspectMultiBody = await inspectMultiRes.json() as {
+      mode: string;
+      candidates: Array<{ rootPath: string }>;
+    };
+    assert.equal(inspectMultiBody.mode, "multiple");
+    assert.deepEqual(inspectMultiBody.candidates.map((c) => c.rootPath), ["alpha", "beta"]);
+
+    const manifest = [
+      {
+        rootPath: "alpha",
+        slug: "alpha-bundle",
+        title: { en: "Alpha" },
+        shortDescription: { en: "Alpha short" },
+        description: { en: "Alpha desc" },
+        categorySlug: "arcade",
+        tags: [],
+        onDuplicate: "skip",
+      },
+      {
+        rootPath: "beta",
+        slug: "beta-bundle",
+        title: { en: "Beta" },
+        shortDescription: { en: "Beta short" },
+        description: { en: "Beta desc" },
+        categorySlug: "arcade",
+        tags: [],
+        onDuplicate: "skip",
+      },
+    ];
+    const importRes = await fetch(`${base}/admin/import/packages`, {
+      method: "POST",
+      headers: {
+        ...authHeaders,
+        "content-type": "application/zip",
+        "x-import-manifest": encodeURIComponent(JSON.stringify(manifest)),
+      },
+      body: new Uint8Array(multiBundleZip),
+    });
+    assert.equal(importRes.status, 201);
+    const importBody = await importRes.json() as {
+      summary: { created: number; failed: number };
+      report: Array<{ slug: string; status: string; assetId?: string }>;
+    };
+    assert.equal(importBody.summary.created, 2);
+    assert.equal(importBody.summary.failed, 0);
+    assert.equal(await storage.getStagedObject(importBody.report[0]!.assetId!, "assets/README.txt"), null);
+
+    // 3. Disallowed extension still fails closed and identifies exact filename + extension
+    const disallowedZip = createZip([
+      { name: "index.html", content: "<html></html>" },
+      { name: "assets/payload.exe", content: "MZ" },
+    ]);
+    const disallowedRes = await fetch(`${base}/admin/uploads/inspect`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream" },
+      body: new Uint8Array(disallowedZip),
+    });
+    assert.equal(disallowedRes.status, 400);
+    const disallowedBody = await disallowedRes.json() as { code: string; message: string };
+    assert.equal(disallowedBody.code, "INVALID_GAME_PACKAGE");
+    assert.equal(disallowedBody.message, 'Unsupported file "assets/payload.exe" (.exe).');
+
+    // 4. Traversal in a .md filename still fails closed
+    const traversalDocZip = createZip([
+      { name: "../README.md", content: "bad" },
+      { name: "index.html", content: "<html></html>" },
+    ]);
+    const traversalRes = await fetch(`${base}/admin/uploads/inspect`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream" },
+      body: new Uint8Array(traversalDocZip),
+    });
+    assert.equal(traversalRes.status, 400);
   } finally {
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     await rm(storageRoot, { recursive: true, force: true });

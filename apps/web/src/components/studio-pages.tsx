@@ -632,10 +632,12 @@ function NewGameContent() {
           return;
         }
       } catch (err) {
+        const msg = err instanceof ApiError ? err.message : "ZIP inspection failed — check the file format.";
         setFile(null);
         setZipInspection(null);
         setSelectedCandidate(null);
-        pushToast("error", err instanceof ApiError ? err.message : "ZIP inspection failed — check the file format.");
+        setUploadError(msg);
+        pushToast("error", msg);
         return;
       } finally {
         setInspecting(false);
@@ -852,6 +854,11 @@ function NewGameContent() {
               />
             )}
             {inspecting && <p className="mt-3 text-sm text-slate-400">Inspecting ZIP…</p>}
+            {uploadError && (
+              <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+                {uploadError}
+              </div>
+            )}
           </div>
           {zipInspection && zipInspection.candidates.length > 1 && (
             <div className="rounded-2xl border border-[#262a42] bg-[#131627] p-5">
@@ -1701,6 +1708,7 @@ function BulkImportContent() {
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [step, setStep] = useState<"upload" | "review" | "done">("upload");
   const [result, setResult] = useState<ImportResult | null>(null);
+  const [importError, setImportError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -1717,6 +1725,7 @@ function BulkImportContent() {
     const f = files[0];
     if (!f) return;
     setFile(f);
+    setImportError("");
     setInspecting(true);
     try {
       const buf = await f.arrayBuffer();
@@ -1743,7 +1752,9 @@ function BulkImportContent() {
       }));
       setStep("review");
     } catch (err) {
-      pushToast("error", err instanceof ApiError ? err.message : "ZIP inspection failed.");
+      const msg = err instanceof ApiError ? err.message : "ZIP inspection failed.";
+      setImportError(msg);
+      pushToast("error", msg);
     } finally {
       setInspecting(false);
     }
@@ -1818,6 +1829,11 @@ function BulkImportContent() {
             subtitle="Each game folder will be inspected for entry HTML, manifest, and thumbnails"
           />
           {inspecting && <p className="mt-4 text-sm text-slate-400">Inspecting ZIP…</p>}
+          {importError && (
+            <div role="alert" className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+              {importError}
+            </div>
+          )}
         </div>
       )}
 

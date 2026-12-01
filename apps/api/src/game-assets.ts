@@ -21,6 +21,7 @@ export const SAFE_EXTENSIONS = new Set([
   ".m4a", ".mp3", ".mp4", ".ogg", ".png", ".ttf", ".wav", ".webm",
   ".webp", ".woff", ".woff2",
 ]);
+export const IGNORED_DOCUMENTATION_EXTENSIONS = new Set([".md", ".txt"]);
 const PackageManifest = z.object({
   version: z.literal(1),
   entry: z.literal("index.html"),
@@ -76,7 +77,7 @@ export type StagedGamePackage = {
   };
 };
 
-function checkedArchivePath(fileName: string): { path: string; directory: boolean } {
+function checkedArchivePath(fileName: string): { path: string; directory: boolean; ignoredDoc: boolean } {
   const directory = fileName.endsWith("/");
   const candidate = directory ? fileName.slice(0, -1) : fileName;
   const segments = candidate.split("/");
@@ -105,10 +106,19 @@ function checkedArchivePath(fileName: string): { path: string; directory: boolea
     throw new GamePackageError("The archive contains an unsafe path.");
   }
   const normalized = segments.join("/");
-  if (normalized !== candidate || (!directory && !SAFE_EXTENSIONS.has(extname(candidate).toLowerCase()))) {
-    throw new GamePackageError("The archive contains an unsupported file path or type.");
+  if (normalized !== candidate) {
+    throw new GamePackageError("The archive contains an unsupported file path.");
   }
-  return { path: normalized, directory };
+  if (!directory) {
+    const ext = extname(candidate).toLowerCase();
+    if (IGNORED_DOCUMENTATION_EXTENSIONS.has(ext)) {
+      return { path: normalized, directory, ignoredDoc: true };
+    }
+    if (!SAFE_EXTENSIONS.has(ext)) {
+      throw new GamePackageError(`Unsupported file "${candidate}" (${ext || "no extension"}).`);
+    }
+  }
+  return { path: normalized, directory, ignoredDoc: false };
 }
 
 function ensureWithin(root: string, candidate: string): void {
@@ -147,7 +157,7 @@ export async function stageGamePackage(
         if (entriesSeen > MAX_FILES * 2) {
           throw new GamePackageError("The ZIP package contains too many entries.");
         }
-        const { path, directory } = checkedArchivePath(entry.fileName);
+        const { path, directory, ignoredDoc } = checkedArchivePath(entry.fileName);
         const foldedPath = path.toLowerCase();
         if (seenPaths.has(foldedPath)) {
           throw new GamePackageError("The ZIP package contains duplicate paths.");
@@ -192,6 +202,7 @@ export async function stageGamePackage(
         ) {
           throw new GamePackageError("The ZIP package exceeds the allowed compression ratio.");
         }
+        if (ignoredDoc) continue;
 
         await mkdir(resolve(outputPath, ".."), { recursive: true });
         const fileHash = createHash("sha256");
@@ -500,12 +511,17 @@ export async function inspectGameZipArchive(archive: Buffer): Promise<ZipInspect
   let estimatedExpandedSize = 0;
   let entriesSeen = 0;
 
-  const zip = await yauzl.fromBufferPromise(archive, {
-    lazyEntries: true,
-    decodeStrings: true,
-    strictFileNames: true,
-    validateEntrySizes: true,
-  });
+  let zip: yauzl.ZipFile;
+  try {
+    zip = await yauzl.fromBufferPromise(archive, {
+      lazyEntries: true,
+      decodeStrings: true,
+      strictFileNames: true,
+      validateEntrySizes: true,
+    });
+  } catch {
+    throw new GamePackageError("The uploaded file is not a valid ZIP archive.");
+  }
 
   try {
     for await (const entry of zip.eachEntry()) {
@@ -513,7 +529,7 @@ export async function inspectGameZipArchive(archive: Buffer): Promise<ZipInspect
       if (entriesSeen > MAX_FILES * 2) {
         throw new GamePackageError("The ZIP package contains too many entries.");
       }
-      const { path, directory } = checkedArchivePath(entry.fileName);
+      const { path, directory, ignoredDoc } = checkedArchivePath(entry.fileName);
       const folded = path.toLowerCase();
       if (seenPaths.has(folded)) {
         throw new GamePackageError("The ZIP package contains duplicate paths.");
@@ -552,6 +568,7 @@ export async function inspectGameZipArchive(archive: Buffer): Promise<ZipInspect
       ) {
         throw new GamePackageError("The ZIP package exceeds the allowed compression ratio.");
       }
+      if (ignoredDoc) continue;
 
       entries.push({ path, size: entry.uncompressedSize });
 
@@ -585,6 +602,9 @@ export async function inspectGameZipArchive(archive: Buffer): Promise<ZipInspect
         }
       }
     }
+  } catch (error) {
+    if (error instanceof GamePackageError) throw error;
+    throw new GamePackageError("The ZIP package contains an invalid or unreadable entry.");
   } finally {
     zip.close();
   }
@@ -762,7 +782,7 @@ export async function stageGamePackageFromZip(
         if (entriesSeen > MAX_FILES * 2) {
           throw new GamePackageError("The ZIP package contains too many entries.");
         }
-        const { path: rawPath, directory } = checkedArchivePath(entry.fileName);
+        const { path: rawPath, directory, ignoredDoc } = checkedArchivePath(entry.fileName);
         if (prefix && !rawPath.startsWith(prefix)) {
           if (directory && rawPath === rootPath) continue;
           continue;
@@ -813,6 +833,7 @@ export async function stageGamePackageFromZip(
         ) {
           throw new GamePackageError("The ZIP package exceeds the allowed compression ratio.");
         }
+        if (ignoredDoc) continue;
 
         await mkdir(resolve(outputPath, ".."), { recursive: true });
         const fileHash = createHash("sha256");
@@ -912,10 +933,11 @@ export async function stageGameFiles(
 
   try {
     for (const item of files) {
-      const { path, directory } = checkedArchivePath(item.path);
+      const { path, directory, ignoredDoc } = checkedArchivePath(item.path);
       if (directory) {
         throw new GamePackageError("Directories cannot be uploaded as file entries.");
       }
+      if (ignoredDoc) continue;
       const folded = path.toLowerCase();
       if (seenPaths.has(folded)) {
         throw new GamePackageError("Duplicate file paths were provided.");
