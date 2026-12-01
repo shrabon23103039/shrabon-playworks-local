@@ -580,6 +580,7 @@ function NewGameContent() {
   const [tags, setTags] = useState("");
   const [validationReport, setValidationReport] = useState<ValidationReport | null>(null);
   const [uploadError, setUploadError] = useState("");
+  const [slugError, setSlugError] = useState("");
   const [busy, setBusy] = useState(false);
   const [gameId, setGameId] = useState<string | null>(null);
 
@@ -671,6 +672,7 @@ function NewGameContent() {
     setBusy(true);
     setValidationReport(null);
     setUploadError("");
+    setSlugError("");
     const parsedTags = tags.split(",").map((tag) => tag.trim()).filter(Boolean);
     const packageType = method === "single_html" ? "single_html" : "zip_bundle";
     const metadataPayload = {
@@ -783,6 +785,9 @@ function NewGameContent() {
       pushToast("success", "Game created as draft.");
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : "Upload failed.";
+      if (err instanceof ApiError && (err.code === "DUPLICATE_SLUG" || err.status === 409)) {
+        setSlugError(msg);
+      }
       setUploadError(msg);
       pushToast("error", msg);
     } finally {
@@ -906,7 +911,23 @@ function NewGameContent() {
               </label>
               <label className="space-y-1">
                 <span className="text-xs text-slate-400">Slug *</span>
-                <input required value={slug} onChange={(e) => setSlug(e.target.value)} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" className="w-full rounded-xl border border-[#2d324d] bg-[#0f1120] px-3 py-2 text-sm text-white font-mono focus:border-violet-400 focus:outline-none" />
+                <input
+                  required
+                  value={slug}
+                  onChange={(e) => {
+                    setSlug(e.target.value);
+                    if (slugError) setSlugError("");
+                    if (uploadError) setUploadError("");
+                  }}
+                  pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+                  aria-invalid={Boolean(slugError)}
+                  className={`w-full rounded-xl border bg-[#0f1120] px-3 py-2 text-sm text-white font-mono focus:outline-none ${
+                    slugError ? "border-rose-500/70 focus:border-rose-400" : "border-[#2d324d] focus:border-violet-400"
+                  }`}
+                />
+                {slugError && (
+                  <p role="alert" className="text-xs text-rose-300">{slugError}</p>
+                )}
               </label>
               <label className="space-y-1">
                 <span className="text-xs text-slate-400">Category *</span>

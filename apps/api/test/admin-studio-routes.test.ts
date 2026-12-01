@@ -205,10 +205,27 @@ function createStudioMockPool() {
     }
 
     if (normalized.startsWith("INSERT INTO games")) {
+      const slug = String(params[0]);
+      if (["ghuri-war", "nakshi-kantha-match", "sundarbans-river-run"].includes(slug)) {
+        throw Object.assign(new Error('duplicate key value violates unique constraint "games_slug_key"'), {
+          code: "23505",
+        });
+      }
       return {
         rowCount: 1,
         rows: [{ id: "00000000-0000-4000-8000-000000000099" }],
       };
+    }
+
+    if (normalized.startsWith("UPDATE games SET slug = $2")) {
+      const id = String(params[0]);
+      const slug = String(params[1]);
+      if (slug === "ghuri-war" && id !== "902d8402-5992-4ebe-80e9-f2e4a9dbae1a") {
+        throw Object.assign(new Error('duplicate key value violates unique constraint "games_slug_key"'), {
+          code: "23505",
+        });
+      }
+      return { rowCount: 1, rows: [{ id }] };
     }
 
     if (normalized.includes("FROM daily_analytics_aggregates") && normalized.includes("GROUP BY event_date")) {
@@ -661,6 +678,115 @@ test("ZIP inspect, single-game upload, and bulk import ignore .md/.txt docs whil
       body: new Uint8Array(traversalDocZip),
     });
     assert.equal(traversalRes.status, 400);
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    await rm(storageRoot, { recursive: true, force: true });
+  }
+});
+
+test("duplicate slug returns 409 DUPLICATE_SLUG across POST/PATCH and Sundarbans ZIP stages with /packages/<uuid>/index.html", async () => {
+  const storageRoot = await mkdtemp(resolve(tmpdir(), "playworks-studio-slug-"));
+  const storage = new LocalGameAssetStorage(storageRoot);
+  const { pool } = createStudioMockPool();
+  const config: ApiConfig = {
+    NODE_ENV: "test",
+    API_PORT: 0,
+    DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:5432/playworks",
+    WEB_ORIGIN: "http://127.0.0.1:3000",
+    GAME_STORAGE_DRIVER: "local",
+    GAME_ASSET_DIR: storageRoot,
+    GAME_STORAGE_S3_REGION: "eu-central-003",
+    GAME_PREVIEW_TOKEN_SECRET: "studio-preview-secret-1234567890",
+    SESSION_TTL_HOURS: 12,
+    CONTACT_FROM: "",
+    CONTACT_TO: "",
+  };
+  const app = await createApiApp({ pool, config, gameAssetStorage: storage });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolveReady) => server.once("listening", resolveReady));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}/api/v1`;
+  const authHeaders = {
+    cookie: `sp_session=${SESSION_TOKEN}; sp_csrf=${CSRF_TOKEN}`,
+    "x-csrf-token": CSRF_TOKEN,
+  };
+
+  try {
+    // 5. Duplicate slug on POST /admin/games (published, draft, and archived) returns 409 DUPLICATE_SLUG
+    const baseGamePayload = {
+      title: { en: "Sundarbans River Run" },
+      shortDescription: { en: "Sundarbans River Run HTML5 browser game." },
+      description: { en: "Play Sundarbans River Run directly in your browser." },
+      instructions: {},
+      tags: [],
+      categoryId: "00000000-0000-4000-8000-000000000020",
+      entryPath: "/games/meteor-dash/index.html",
+      packageType: "zip_bundle",
+    };
+
+    for (const collidingSlug of ["ghuri-war", "nakshi-kantha-match", "sundarbans-river-run"]) {
+      const dupRes = await fetch(`${base}/admin/games`, {
+        method: "POST",
+        headers: { ...authHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ ...baseGamePayload, slug: collidingSlug }),
+      });
+      assert.equal(dupRes.status, 409);
+      const dupBody = await dupRes.json() as { code: string; message: string };
+      assert.equal(dupBody.code, "DUPLICATE_SLUG");
+      assert.match(dupBody.message, new RegExp(collidingSlug, "i"));
+    }
+
+    // 6. Unused slug + Sundarbans River Run ZIP (index.html, js/, css/) stages to /packages/<uuid>/index.html and PATCH updates entryPath
+    const createOkRes = await fetch(`${base}/admin/games`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ ...baseGamePayload, slug: "sundarbans-river-run-2" }),
+    });
+    assert.equal(createOkRes.status, 201);
+    const createdGame = await createOkRes.json() as { id: string; status: string };
+    assert.equal(createdGame.status, "draft");
+
+    const sundarbansZip = createZip([
+      { name: "index.html", content: "<!doctype html><html><title>Sundarbans River Run</title><link rel='stylesheet' href='css/sundarbans-river-run.css'><script src='js/sundarbans-river-run.js'></script></html>" },
+      { name: "js/sundarbans-river-run.js", content: "console.log('sundarbans');" },
+      { name: "css/sundarbans-river-run.css", content: "body{background:#0b132b;}" },
+    ]);
+    const stageSundarbansRes = await fetch(`${base}/admin/games/${GAME_ID}/assets/zip-root?allowMissingManifest=1`, {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/octet-stream" },
+      body: new Uint8Array(sundarbansZip),
+    });
+    assert.equal(stageSundarbansRes.status, 201);
+    const stagedSundarbans = await stageSundarbansRes.json() as { assetId: string; entryPath: string; fileCount: number };
+    assert.equal(stagedSundarbans.fileCount, 3);
+    assert.match(stagedSundarbans.entryPath, /^\/packages\/[0-9a-f-]{36}\/index\.html$/);
+    assert.notEqual(stagedSundarbans.entryPath, "/games/meteor-dash/index.html");
+
+    // PATCH keeping existing slug succeeds (200)
+    const patchKeepSlugRes = await fetch(`${base}/admin/games/${GAME_ID}`, {
+      method: "PATCH",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        ...baseGamePayload,
+        slug: "sundarbans-river-run-2",
+        entryPath: stagedSundarbans.entryPath,
+      }),
+    });
+    assert.equal(patchKeepSlugRes.status, 200);
+
+    // PATCH colliding with another game's slug returns 409 DUPLICATE_SLUG
+    const patchDupRes = await fetch(`${base}/admin/games/${GAME_ID}`, {
+      method: "PATCH",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        ...baseGamePayload,
+        slug: "ghuri-war",
+        entryPath: stagedSundarbans.entryPath,
+      }),
+    });
+    assert.equal(patchDupRes.status, 409);
+    const patchDupBody = await patchDupRes.json() as { code: string; message: string };
+    assert.equal(patchDupBody.code, "DUPLICATE_SLUG");
   } finally {
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
     await rm(storageRoot, { recursive: true, force: true });

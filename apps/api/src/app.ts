@@ -118,6 +118,10 @@ type GameRow = {
   preview_video_path?: string | null;
 };
 
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "23505";
+}
+
 const dummyPasswordHashPromise = argon2.hash(randomBytes(32).toString("hex"), {
   type: argon2.argon2id,
   memoryCost: 19_456,
@@ -952,36 +956,50 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     }
     const admin = response.locals.adminUser as AdminIdentity;
     const packageType = game.packageType ?? (isSingleHtmlEntryPath(game.entryPath) ? "single_html" : "zip_bundle");
-    const result = await pool.query<{ id: string }>(
-      `INSERT INTO games
-        (slug, title, short_description, description, instructions, tags, category_id, entry_path,
-         package_type, aspect_ratio, orientation, inputs, languages, difficulty,
-         avg_session_minutes, featured, featured_order, thumbnail_path, preview_video_path)
-       VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8,
-               $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19)
-       RETURNING id`,
-      [
-        game.slug,
-        JSON.stringify(game.title),
-        JSON.stringify(game.shortDescription),
-        JSON.stringify(game.description),
-        JSON.stringify(game.instructions),
-        JSON.stringify(game.tags),
-        game.categoryId,
-        game.entryPath,
-        packageType,
-        game.aspectRatio ?? (packageType === "single_html" ? "3:4" : "16:9"),
-        game.orientation ?? (packageType === "single_html" ? "portrait" : "landscape"),
-        JSON.stringify(game.inputs ?? ["keyboard", "mouse", "touch"]),
-        JSON.stringify(game.languages ?? ["en", "bn"]),
-        game.difficulty ?? null,
-        game.avgSessionMinutes ?? null,
-        game.featured ?? false,
-        game.featuredOrder ?? 0,
-        game.thumbnailPath ?? null,
-        game.previewVideoPath ?? null,
-      ],
-    );
+    let result;
+    try {
+      result = await pool.query<{ id: string }>(
+        `INSERT INTO games
+          (slug, title, short_description, description, instructions, tags, category_id, entry_path,
+           package_type, aspect_ratio, orientation, inputs, languages, difficulty,
+           avg_session_minutes, featured, featured_order, thumbnail_path, preview_video_path)
+         VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8,
+                 $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19)
+         RETURNING id`,
+        [
+          game.slug,
+          JSON.stringify(game.title),
+          JSON.stringify(game.shortDescription),
+          JSON.stringify(game.description),
+          JSON.stringify(game.instructions),
+          JSON.stringify(game.tags),
+          game.categoryId,
+          game.entryPath,
+          packageType,
+          game.aspectRatio ?? (packageType === "single_html" ? "3:4" : "16:9"),
+          game.orientation ?? (packageType === "single_html" ? "portrait" : "landscape"),
+          JSON.stringify(game.inputs ?? ["keyboard", "mouse", "touch"]),
+          JSON.stringify(game.languages ?? ["en", "bn"]),
+          game.difficulty ?? null,
+          game.avgSessionMinutes ?? null,
+          game.featured ?? false,
+          game.featuredOrder ?? 0,
+          game.thumbnailPath ?? null,
+          game.previewVideoPath ?? null,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        sendError(
+          response,
+          409,
+          "DUPLICATE_SLUG",
+          `A game with slug "${game.slug}" already exists. Choose a different slug or edit the existing game.`,
+        );
+        return;
+      }
+      throw error;
+    }
     const id = result.rows[0]?.id;
     if (!id) throw new Error("Game creation returned no id");
     await syncGameTags(pool, id, game.tags);
@@ -1056,47 +1074,61 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     }
     const admin = response.locals.adminUser as AdminIdentity;
     const packageType = game.packageType ?? (isSingleHtmlEntryPath(game.entryPath) ? "single_html" : "zip_bundle");
-    const result = await pool.query(
-      `UPDATE games
-       SET slug = $2, title = $3::jsonb, short_description = $4::jsonb,
-           description = $5::jsonb, instructions = $6::jsonb, tags = $7::jsonb,
-           category_id = $8, entry_path = $9, package_type = $10,
-           aspect_ratio = COALESCE($11, aspect_ratio),
-           orientation = COALESCE($12, orientation),
-           inputs = COALESCE($13::jsonb, inputs),
-           languages = COALESCE($14::jsonb, languages),
-           difficulty = COALESCE($15, difficulty),
-           avg_session_minutes = COALESCE($16, avg_session_minutes),
-           featured = COALESCE($17, featured),
-           featured_order = COALESCE($18, featured_order),
-           thumbnail_path = COALESCE($19, thumbnail_path),
-           preview_video_path = COALESCE($20, preview_video_path),
-           validated_at = NULL
-       WHERE id = $1 AND status <> 'archived'
-       RETURNING id`,
-      [
-        request.params.id,
-        game.slug,
-        JSON.stringify(game.title),
-        JSON.stringify(game.shortDescription),
-        JSON.stringify(game.description),
-        JSON.stringify(game.instructions),
-        JSON.stringify(game.tags),
-        game.categoryId,
-        game.entryPath,
-        packageType,
-        game.aspectRatio ?? null,
-        game.orientation ?? null,
-        game.inputs ? JSON.stringify(game.inputs) : null,
-        game.languages ? JSON.stringify(game.languages) : null,
-        game.difficulty ?? null,
-        game.avgSessionMinutes ?? null,
-        game.featured ?? null,
-        game.featuredOrder ?? null,
-        game.thumbnailPath ?? null,
-        game.previewVideoPath ?? null,
-      ],
-    );
+    let result;
+    try {
+      result = await pool.query(
+        `UPDATE games
+         SET slug = $2, title = $3::jsonb, short_description = $4::jsonb,
+             description = $5::jsonb, instructions = $6::jsonb, tags = $7::jsonb,
+             category_id = $8, entry_path = $9, package_type = $10,
+             aspect_ratio = COALESCE($11, aspect_ratio),
+             orientation = COALESCE($12, orientation),
+             inputs = COALESCE($13::jsonb, inputs),
+             languages = COALESCE($14::jsonb, languages),
+             difficulty = COALESCE($15, difficulty),
+             avg_session_minutes = COALESCE($16, avg_session_minutes),
+             featured = COALESCE($17, featured),
+             featured_order = COALESCE($18, featured_order),
+             thumbnail_path = COALESCE($19, thumbnail_path),
+             preview_video_path = COALESCE($20, preview_video_path),
+             validated_at = NULL
+         WHERE id = $1 AND status <> 'archived'
+         RETURNING id`,
+        [
+          request.params.id,
+          game.slug,
+          JSON.stringify(game.title),
+          JSON.stringify(game.shortDescription),
+          JSON.stringify(game.description),
+          JSON.stringify(game.instructions),
+          JSON.stringify(game.tags),
+          game.categoryId,
+          game.entryPath,
+          packageType,
+          game.aspectRatio ?? null,
+          game.orientation ?? null,
+          game.inputs ? JSON.stringify(game.inputs) : null,
+          game.languages ? JSON.stringify(game.languages) : null,
+          game.difficulty ?? null,
+          game.avgSessionMinutes ?? null,
+          game.featured ?? null,
+          game.featuredOrder ?? null,
+          game.thumbnailPath ?? null,
+          game.previewVideoPath ?? null,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        sendError(
+          response,
+          409,
+          "DUPLICATE_SLUG",
+          `A game with slug "${game.slug}" already exists. Choose a different slug or edit the existing game.`,
+        );
+        return;
+      }
+      throw error;
+    }
     if (!result.rowCount) {
       sendError(response, 404, "NOT_FOUND", "The game is not available.");
       return;
