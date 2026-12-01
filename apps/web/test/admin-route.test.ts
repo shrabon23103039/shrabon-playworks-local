@@ -22,6 +22,9 @@ test("private admin route uses a non-default randomized prefix", () => {
   assert.equal(adminRoutes.tags(), `${ADMIN_BASE_PATH}/tags`);
   assert.equal(adminRoutes.collections(), `${ADMIN_BASE_PATH}/collections`);
   assert.equal(adminRoutes.auditLog(), `${ADMIN_BASE_PATH}/audit`);
+  assert.equal(adminRoutes.media(), `${ADMIN_BASE_PATH}/media`);
+  assert.equal(adminRoutes.analytics(), `${ADMIN_BASE_PATH}/analytics`);
+  assert.equal(adminRoutes.settings(), `${ADMIN_BASE_PATH}/settings`);
 });
 
 test("legacy /admin app routes are removed so Next.js returns 404 and new routes exist", () => {
@@ -42,6 +45,9 @@ test("legacy /admin app routes are removed so Next.js returns 404 and new routes
     "tags/page.tsx",
     "collections/page.tsx",
     "audit/page.tsx",
+    "media/page.tsx",
+    "analytics/page.tsx",
+    "settings/page.tsx",
   ]) {
     assert.equal(existsSync(resolve(baseDir, file)), true, `Missing ${file}`);
   }

@@ -439,3 +439,57 @@ test("single_html routes enforce inline CSP, preview tokens, strict index.html p
   assert.equal(headSingle.status, 200);
   assert.deepEqual(headMethods, ["HEAD"]);
 });
+
+test("S3 fetch uses redirect: manual, rejects 301/307 without exposing Location, and handles 200/400", async () => {
+  const token = previewToken();
+
+  // 200 GET and 200 HEAD pass with redirect: "manual"
+  for (const method of ["GET", "HEAD"] as const) {
+    const seenRedirects: Array<RequestRedirect | undefined> = [];
+    const okRes = await serveGameAsset(
+      new Request(`https://games.pages.dev/preview-single/${ASSET_ID}/${token}/index.html`, { method }),
+      S3_ENV,
+      "single_preview",
+      async (_input, init) => {
+        seenRedirects.push(init?.redirect);
+        return new Response(method === "HEAD" ? null : "<!doctype html><title>OK</title>", { status: 200 });
+      },
+    );
+    assert.equal(okRes.status, 200);
+    assert.deepEqual(seenRedirects, ["manual"]);
+    if (method === "GET") {
+      assert.match(await okRes.text(), /OK/);
+    }
+  }
+
+  // 301 and 307 redirects are rejected as 503, never followed, and Location is never exposed
+  for (const redirectStatus of [301, 307]) {
+    let fetchCalls = 0;
+    const redirRes = await serveGameAsset(
+      new Request(`https://games.pages.dev/preview-single/${ASSET_ID}/${token}/index.html`),
+      S3_ENV,
+      "single_preview",
+      async () => {
+        fetchCalls += 1;
+        return new Response(null, {
+          status: redirectStatus,
+          headers: { Location: "https://internal.example.invalid/secret-target" },
+        });
+      },
+    );
+    assert.equal(fetchCalls, 1);
+    assert.equal(redirRes.status, 503);
+    assert.equal(redirRes.headers.get("location"), null);
+    assert.equal(redirRes.headers.get("cache-control"), "private, no-store");
+  }
+
+  // 400 upstream error fails closed as 503
+  const badReqRes = await serveGameAsset(
+    new Request(`https://games.pages.dev/preview-single/${ASSET_ID}/${token}/index.html`),
+    S3_ENV,
+    "single_preview",
+    async () => new Response("<Error><Code>InvalidRequest</Code></Error>", { status: 400 }),
+  );
+  assert.equal(badReqRes.status, 503);
+  assert.equal(badReqRes.headers.get("cache-control"), "private, no-store");
+});

@@ -43,6 +43,7 @@ export type Game = {
   avgSessionMinutes?: number | null;
   featured?: boolean;
   thumbnailPath?: string | null;
+  previewVideoPath?: string | null;
   status?: "draft" | "published" | "unpublished" | "archived";
   publishedAt?: string | null;
   activeRevisionId?: string | null;

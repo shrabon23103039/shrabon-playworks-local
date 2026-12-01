@@ -1,5 +1,5 @@
-import { AdminDashboardPage } from "@/components/admin-pages";
+import { AdminOverviewPage } from "@/components/studio-pages";
 
 export default function Page() {
-  return <AdminDashboardPage />;
+  return <AdminOverviewPage />;
 }

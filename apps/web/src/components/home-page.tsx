@@ -152,6 +152,7 @@ export function HomePage() {
                   slug={spotlight.slug}
                   categorySlug={spotlight.categorySlug}
                   thumbnailPath={spotlight.thumbnailPath}
+                  previewVideoPath={spotlight.previewVideoPath}
                   priority
                   activePreview
                 />

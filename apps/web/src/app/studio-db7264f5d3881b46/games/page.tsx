@@ -1,5 +1,5 @@
-import { AdminGamesPage } from "@/components/admin-pages";
+import { AdminCatalogPage } from "@/components/studio-pages";
 
 export default function Page() {
-  return <AdminGamesPage />;
+  return <AdminCatalogPage />;
 }

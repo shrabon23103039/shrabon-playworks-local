@@ -10,6 +10,7 @@ type GameCoverProps = {
   slug: string;
   categorySlug?: string;
   thumbnailPath?: string | null;
+  previewVideoPath?: string | null;
   alt?: string;
   priority?: boolean;
   activePreview?: boolean;
@@ -41,6 +42,7 @@ export function GameCover({
   slug,
   categorySlug,
   thumbnailPath,
+  previewVideoPath: uploadedPreviewVideoPath,
   alt = "",
   priority = false,
   activePreview = false,
@@ -59,7 +61,7 @@ export function GameCover({
   );
 
   const coverPath = getGameCoverPath(slug, thumbnailPath);
-  const previewVideoPath = getGamePreviewVideoPath(slug);
+  const previewVideoPath = getGamePreviewVideoPath(slug, uploadedPreviewVideoPath);
 
   useEffect(() => {
     if (priority || inView) return;

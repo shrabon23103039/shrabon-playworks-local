@@ -1,4 +1,4 @@
-import { AdminPreviewPage } from "@/components/admin-pages";
+import { AdminPreviewPage } from "@/components/studio-pages";
 
 export default async function Page({
   params,
@@ -6,5 +6,5 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <AdminPreviewPage gameId={id} />;
+  return <AdminPreviewPage params={{ id }} />;
 }

@@ -2,12 +2,15 @@ import {
   CopyObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { createReadStream } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
 
 const PACKAGE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const MIME_TYPES: Readonly<Record<string, string>> = {
@@ -34,6 +37,14 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
 
 export type GameStorageFile = { path: string; size: number };
 export type StoredGameObject = { body: Buffer; contentType: string };
+export type ByteRangeRequest = { start: number; end: number };
+export type StoredGameObjectStream = {
+  contentType: string;
+  totalSize: number;
+  range?: ByteRangeRequest;
+  stream?: Readable;
+  body?: Buffer;
+};
 
 export interface GameAssetStorage {
   stagePackage(id: string, sourceDirectory: string, files: GameStorageFile[]): Promise<void>;
@@ -42,6 +53,21 @@ export interface GameAssetStorage {
   discardStagedPackage(id: string): Promise<void>;
   getStagedObject(id: string, path: string): Promise<StoredGameObject | null>;
   getPublishedObject(id: string, path: string): Promise<StoredGameObject | null>;
+  statStagedObject?(id: string, path: string): Promise<{ contentType: string; size: number } | null>;
+  openStagedObjectStream?(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+    knownInfo?: { contentType: string; size: number },
+  ): Promise<StoredGameObjectStream | null>;
+  statPublishedObject?(id: string, path: string): Promise<{ contentType: string; size: number } | null>;
+  openPublishedObjectStream?(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+    knownInfo?: { contentType: string; size: number },
+  ): Promise<StoredGameObjectStream | null>;
+  ensureStagedFromPublished?(id: string, path: string): Promise<boolean>;
 }
 
 function assertPackageId(id: string): void {
@@ -190,6 +216,100 @@ export class LocalGameAssetStorage implements GameAssetStorage {
     return this.readObject(this.publishedPath(id), path);
   }
 
+  async statStagedObject(
+    id: string,
+    path: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    return this.statAtRoot(this.stagedPath(id), path);
+  }
+
+  async openStagedObjectStream(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+  ): Promise<StoredGameObjectStream | null> {
+    return this.openStreamAtRoot(this.stagedPath(id), path, range);
+  }
+
+  async statPublishedObject(
+    id: string,
+    path: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    return this.statAtRoot(this.publishedPath(id), path);
+  }
+
+  async openPublishedObjectStream(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+  ): Promise<StoredGameObjectStream | null> {
+    return this.openStreamAtRoot(this.publishedPath(id), path, range);
+  }
+
+  async ensureStagedFromPublished(id: string, path: string): Promise<boolean> {
+    const safePath = safeRelativePath(path);
+    const stagedFile = this.objectPath(this.stagedPath(id), safePath);
+    try {
+      const existing = await stat(stagedFile);
+      if (existing.isFile()) return true;
+    } catch (error) {
+      if (!isMissingFile(error)) throw error;
+    }
+    const publishedFile = this.objectPath(this.publishedPath(id), safePath);
+    try {
+      const info = await stat(publishedFile);
+      if (!info.isFile()) return false;
+      await mkdir(resolve(stagedFile, ".."), { recursive: true });
+      await cp(publishedFile, stagedFile, { errorOnExist: false, force: true });
+      return true;
+    } catch (error) {
+      if (isMissingFile(error)) return false;
+      throw error;
+    }
+  }
+
+  private async statAtRoot(
+    root: string,
+    path: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    const safePath = safeRelativePath(path);
+    const fullPath = this.objectPath(root, safePath);
+    try {
+      const info = await stat(fullPath);
+      if (!info.isFile()) return null;
+      return { contentType: gameAssetContentType(safePath), size: info.size };
+    } catch (error) {
+      if (isMissingFile(error)) return null;
+      throw error;
+    }
+  }
+
+  private async openStreamAtRoot(
+    root: string,
+    path: string,
+    range?: ByteRangeRequest,
+  ): Promise<StoredGameObjectStream | null> {
+    const safePath = safeRelativePath(path);
+    const fullPath = this.objectPath(root, safePath);
+    try {
+      const info = await stat(fullPath);
+      if (!info.isFile()) return null;
+      const contentType = gameAssetContentType(safePath);
+      const stream = range
+        ? createReadStream(fullPath, { start: range.start, end: range.end })
+        : createReadStream(fullPath);
+      return {
+        contentType,
+        totalSize: info.size,
+        ...(range ? { range } : {}),
+        stream,
+      };
+    } catch (error) {
+      if (isMissingFile(error)) return null;
+      throw error;
+    }
+  }
+
   private async readObject(root: string, path: string): Promise<StoredGameObject | null> {
     const safePath = safeRelativePath(path);
     try {
@@ -286,6 +406,113 @@ export class S3GameAssetStorage implements GameAssetStorage {
 
   async getPublishedObject(id: string, path: string): Promise<StoredGameObject | null> {
     return this.getObject(`packages/${id}/${safeRelativePath(path)}`, path);
+  }
+
+  async statStagedObject(
+    id: string,
+    path: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    const safePath = safeRelativePath(path);
+    assertPackageId(id);
+    return this.statKey(`staging/${id}/${safePath}`, safePath);
+  }
+
+  async openStagedObjectStream(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+    knownInfo?: { contentType: string; size: number },
+  ): Promise<StoredGameObjectStream | null> {
+    const safePath = safeRelativePath(path);
+    assertPackageId(id);
+    return this.openKeyStream(`staging/${id}/${safePath}`, safePath, range, knownInfo);
+  }
+
+  async statPublishedObject(
+    id: string,
+    path: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    const safePath = safeRelativePath(path);
+    assertPackageId(id);
+    return this.statKey(`packages/${id}/${safePath}`, safePath);
+  }
+
+  async openPublishedObjectStream(
+    id: string,
+    path: string,
+    range?: ByteRangeRequest,
+    knownInfo?: { contentType: string; size: number },
+  ): Promise<StoredGameObjectStream | null> {
+    const safePath = safeRelativePath(path);
+    assertPackageId(id);
+    return this.openKeyStream(`packages/${id}/${safePath}`, safePath, range, knownInfo);
+  }
+
+  async ensureStagedFromPublished(id: string, path: string): Promise<boolean> {
+    const safePath = safeRelativePath(path);
+    assertPackageId(id);
+    const stagedKey = `staging/${id}/${safePath}`;
+    const existing = await this.statKey(stagedKey, safePath);
+    if (existing) return true;
+    const publishedKey = `packages/${id}/${safePath}`;
+    const published = await this.statKey(publishedKey, safePath);
+    if (!published) return false;
+    await this.client.send(new CopyObjectCommand({
+      Bucket: this.bucket,
+      Key: stagedKey,
+      CopySource: `/${encodeURIComponent(this.bucket)}/${publishedKey.split("/").map(encodeURIComponent).join("/")}`,
+      MetadataDirective: "COPY",
+      CacheControl: "private, no-store",
+    }));
+    return true;
+  }
+
+  private async statKey(
+    key: string,
+    safePath: string,
+  ): Promise<{ contentType: string; size: number } | null> {
+    try {
+      const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return {
+        contentType: head.ContentType ?? gameAssetContentType(safePath),
+        size: Number(head.ContentLength ?? 0),
+      };
+    } catch (error) {
+      if (isMissingObject(error)) return null;
+      throw error;
+    }
+  }
+
+  private async openKeyStream(
+    key: string,
+    safePath: string,
+    range?: ByteRangeRequest,
+    knownInfo?: { contentType: string; size: number },
+  ): Promise<StoredGameObjectStream | null> {
+    const info = knownInfo ?? await this.statKey(key, safePath);
+    if (!info) return null;
+    try {
+      const result = await this.client.send(new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
+      }));
+      if (!result.Body) throw new Error("Object storage returned an empty game asset");
+      const stream = result.Body instanceof Readable
+        ? result.Body
+        : typeof (result.Body as { transformToWebStream?: unknown }).transformToWebStream === "function"
+          ? Readable.fromWeb((result.Body as { transformToWebStream: () => Parameters<typeof Readable.fromWeb>[0] }).transformToWebStream())
+          : Readable.from(Buffer.from(await result.Body.transformToByteArray()));
+      return {
+        contentType: result.ContentType ?? info.contentType,
+        totalSize: info.size,
+        ...(range ? { range } : {}),
+        stream,
+      };
+    } catch (error) {
+      if (isMissingObject(error)) return null;
+      throw error;
+    }
   }
 
   private async getObject(key: string, path: string): Promise<StoredGameObject | null> {

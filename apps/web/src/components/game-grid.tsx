@@ -37,6 +37,7 @@ export function GameCard({ game }: { game: Game }) {
             slug={game.slug}
             categorySlug={game.categorySlug}
             thumbnailPath={game.thumbnailPath}
+            previewVideoPath={game.previewVideoPath}
             activePreview={previewActive}
             showMobilePlayAction
           />

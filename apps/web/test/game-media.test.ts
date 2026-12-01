@@ -71,4 +71,21 @@ test("getGamePreviewVideoPath resolves recorded WebM previews for all 20 importe
     assert.equal(existsSync(resolve(webPublicDir, previewPath.slice(1))), true, `Missing preview video for ${slug}`);
   }
   assert.equal(getGamePreviewVideoPath("unknown-slug"), null);
+  assert.equal(getGamePreviewVideoPath("unknown-slug", null), null);
+  assert.equal(getGamePreviewVideoPath("unknown-slug", ""), null);
+  assert.equal(
+    getGamePreviewVideoPath("unknown-slug", "/preview-videos/abc/preview.mp4"),
+    "/preview-videos/abc/preview.mp4",
+  );
+  assert.equal(
+    getGamePreviewVideoPath("neon-rickshaw-rush", "/preview-videos/abc/custom.webm"),
+    "/preview-videos/abc/custom.webm",
+  );
+  assert.equal(
+    getGamePreviewVideoPath("neon-rickshaw-rush", null),
+    "/media/previews/neon-rickshaw-rush.webm",
+  );
+  assert.equal(getGameCoverPath("unknown-slug", "//evil.example/cover.png"), null);
+  assert.equal(getGamePreviewVideoPath("unknown-slug", "//evil.example/video.webm"), null);
+  assert.equal(getGameCoverPath("neon-rickshaw-rush", "//evil.example/cover.png"), "/media/covers/neon-rickshaw-rush.png");
 });

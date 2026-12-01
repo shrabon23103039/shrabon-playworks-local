@@ -4,11 +4,11 @@ import { z } from "zod";
 import {
   discardStagedGamePackage,
   stageSingleHtmlPackage,
-  unpublishGamePackage,
   validateSingleHtml,
   type SingleHtmlValidationReport,
 } from "./game-assets.js";
 import type { GameAssetStorage } from "./game-storage.js";
+import { transitionGameToNonPublished } from "./media-lifecycle.js";
 
 export type AdminIdentity = { id: string; email: string; displayName: string };
 
@@ -214,6 +214,7 @@ export function registerAdminCatalogRoutes(deps: {
               g.avg_session_minutes AS "avgSessionMinutes",
               g.featured, g.featured_order AS "featuredOrder",
               g.thumbnail_path AS "thumbnailPath",
+              g.preview_video_path AS "previewVideoPath",
               c.slug AS "categorySlug", c.name AS "categoryName"
        FROM games g
        JOIN categories c ON c.id = g.category_id
@@ -239,33 +240,20 @@ export function registerAdminCatalogRoutes(deps: {
       sendError(response, 400, "VALIDATION_FAILED", "Choose a valid game status.");
       return;
     }
-    const result = await pool.query<{ id: string; slug: string; status: string }>(
-      "UPDATE games SET status = $2 WHERE id = $1 RETURNING id, slug, status",
-      [gameId.data, parsed.data.status],
-    );
-    const game = result.rows[0];
-    if (!game) {
+    const admin = response.locals.adminUser as AdminIdentity;
+    const transition = await transitionGameToNonPublished({
+      pool,
+      storage: gameAssetStorage,
+      gameId: gameId.data,
+      targetStatus: parsed.data.status,
+      auditAction: "game.status_changed",
+      adminUserId: admin.id,
+    });
+    if (transition.outcome !== "ok") {
       sendError(response, 404, "NOT_FOUND", "The game is not available.");
       return;
     }
-    if (parsed.data.status === "archived" || parsed.data.status === "unpublished") {
-      const assets = await pool.query<{ id: string }>(
-        "SELECT id FROM game_assets WHERE game_id = $1 AND status = 'published'",
-        [game.id],
-      );
-      await pool.query(
-        "UPDATE game_assets SET status = 'staged' WHERE game_id = $1 AND status = 'published'",
-        [game.id],
-      );
-      for (const asset of assets.rows) {
-        await unpublishGamePackage(gameAssetStorage, asset.id);
-      }
-    }
-    await audit(response.locals.adminUser as AdminIdentity, "game.status_changed", "game", game.id, {
-      slug: game.slug,
-      status: game.status,
-    });
-    response.json({ updated: true, status: game.status });
+    response.json({ updated: true, status: transition.status });
   });
 
   adminRouter.patch("/games/:id/featured", async (request, response) => {
@@ -613,6 +601,34 @@ export function registerAdminCatalogRoutes(deps: {
       }
       throw error;
     }
+  });
+
+  adminRouter.get("/collections/:id/games", async (request, response) => {
+    const collectionId = z.string().uuid().safeParse(request.params.id);
+    if (!collectionId.success) {
+      sendError(response, 400, "INVALID_COLLECTION_ID", "Choose a valid collection.");
+      return;
+    }
+    const colResult = await pool.query<{ id: string }>(
+      "SELECT id FROM collections WHERE id = $1",
+      [collectionId.data],
+    );
+    if (!colResult.rowCount) {
+      sendError(response, 404, "NOT_FOUND", "Collection not found.");
+      return;
+    }
+    const result = await pool.query(
+      `SELECT g.id, g.slug, g.title, g.status, g.category_id AS "categoryId",
+              c.slug AS "categorySlug", c.name AS "categoryName",
+              cg.position
+       FROM collection_games cg
+       JOIN games g ON g.id = cg.game_id
+       JOIN categories c ON c.id = g.category_id
+       WHERE cg.collection_id = $1
+       ORDER BY cg.position ASC, g.slug ASC`,
+      [collectionId.data],
+    );
+    response.json({ games: result.rows });
   });
 
   adminRouter.put("/collections/:id/games", async (request, response) => {

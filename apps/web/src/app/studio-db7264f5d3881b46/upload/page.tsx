@@ -1,5 +1,5 @@
-import { SingleHtmlWizardPage } from "@/components/admin-studio-pages";
+import { StudioUploadRedirect } from "@/components/studio-pages";
 
 export default function Page() {
-  return <SingleHtmlWizardPage />;
+  return <StudioUploadRedirect />;
 }

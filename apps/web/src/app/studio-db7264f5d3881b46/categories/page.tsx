@@ -1,5 +1,5 @@
-import { AdminCategoriesPage } from "@/components/admin-studio-pages";
+import { StudioCategoriesPage } from "@/components/studio-pages";
 
 export default function Page() {
-  return <AdminCategoriesPage />;
+  return <StudioCategoriesPage />;
 }

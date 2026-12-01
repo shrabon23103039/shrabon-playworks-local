@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { registerAdminCatalogRoutes, syncGameTags, type AdminIdentity } from "./admin-catalog-routes.js";
+import { registerAdminStudioRoutes } from "./admin-studio-routes.js";
 import type { readEnvironment } from "./env.js";
 import {
   discardStagedGamePackage,
@@ -19,6 +20,16 @@ import {
   unpublishGamePackage,
 } from "./game-assets.js";
 import type { GameAssetStorage } from "./game-storage.js";
+import {
+  filterPublicMediaPath,
+  isSafeMediaPath,
+  parseMediaReference,
+  PREVIEW_VIDEO_FILENAME_REGEX,
+  promoteMediaForPublish,
+  serveStorageMedia,
+  THUMBNAIL_FILENAME_REGEX,
+  transitionGameToNonPublished,
+} from "./media-lifecycle.js";
 import {
   clearAuthCookies,
   createGamePreviewToken,
@@ -69,7 +80,8 @@ const GameInput = z.object({
   avgSessionMinutes: z.number().int().min(1).max(120).nullable().optional(),
   featured: z.boolean().optional(),
   featuredOrder: z.number().int().min(0).max(9999).optional(),
-  thumbnailPath: z.string().trim().max(300).nullable().optional(),
+  thumbnailPath: z.string().trim().max(300).refine((v) => isSafeMediaPath("thumbnail", v)).nullable().optional(),
+  previewVideoPath: z.string().trim().max(300).refine((v) => isSafeMediaPath("preview-video", v)).nullable().optional(),
 }).strict();
 
 const AdminLogin = z.object({
@@ -103,6 +115,7 @@ type GameRow = {
   avg_session_minutes?: number | null;
   featured?: boolean;
   thumbnail_path?: string | null;
+  preview_video_path?: string | null;
 };
 
 const dummyPasswordHashPromise = argon2.hash(randomBytes(32).toString("hex"), {
@@ -163,7 +176,18 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     allowedHeaders: ["Content-Type", "X-CSRF-Token"],
     maxAge: 600,
   }));
-  app.use(express.json({ limit: "2mb", strict: true }));
+  const defaultJsonParser = express.json({ limit: "2mb", strict: true });
+  app.use((request, response, next) => {
+    // Allow /admin/games/:id/assets/files to apply its dedicated 30 MiB JSON parser
+    if (
+      request.path.startsWith("/api/v1/admin/games/") &&
+      request.path.endsWith("/assets/files")
+    ) {
+      next();
+      return;
+    }
+    defaultJsonParser(request, response, next);
+  });
   app.use("/api", rateLimit({
     windowMs: 60_000,
     limit: 180,
@@ -269,9 +293,12 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
   }
 
   function publicGame(row: GameRow) {
+    const metadata = row.metadata && typeof row.metadata === "object"
+      ? (row.metadata as Record<string, unknown>)
+      : {};
     return {
       slug: row.slug,
-      ...row.metadata,
+      ...metadata,
       entryPath: row.entry_path,
       category: row.category_name,
       categorySlug: row.category_slug,
@@ -282,7 +309,8 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       difficulty: row.difficulty ?? null,
       avgSessionMinutes: row.avg_session_minutes ?? null,
       featured: row.featured ?? false,
-      thumbnailPath: row.thumbnail_path ?? null,
+      thumbnailPath: filterPublicMediaPath(row.thumbnail_path),
+      previewVideoPath: filterPublicMediaPath(row.preview_video_path),
     };
   }
 
@@ -290,7 +318,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     SELECT g.id, g.slug, r.metadata_snapshot AS metadata, r.entry_path,
            c.name AS category_name, c.slug AS category_slug, g.published_at,
            g.aspect_ratio, g.orientation, g.package_type, g.difficulty,
-           g.avg_session_minutes, g.featured, g.thumbnail_path
+           g.avg_session_minutes, g.featured, g.thumbnail_path, g.preview_video_path
     FROM games g
     JOIN game_revisions r ON r.id = g.active_revision_id AND r.game_id = g.id
     JOIN categories c ON c.id = (r.metadata_snapshot ->> 'categoryId')::uuid
@@ -733,6 +761,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
              g.updated_at AS "updatedAt", g.active_revision_id AS "activeRevisionId",
              g.package_type AS "packageType", g.featured, g.featured_order AS "featuredOrder",
              g.difficulty, g.avg_session_minutes AS "avgSessionMinutes",
+             g.thumbnail_path AS "thumbnailPath", g.preview_video_path AS "previewVideoPath",
              c.slug AS "categorySlug", c.name AS "categoryName"
       FROM games g JOIN categories c ON c.id = g.category_id
       ${where}
@@ -914,15 +943,22 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       return;
     }
     const game = parsed.data;
+    for (const candidatePath of [game.thumbnailPath, game.previewVideoPath]) {
+      const parsedRef = parseMediaReference(candidatePath);
+      if (parsedRef?.visibility === "draft") {
+        sendError(response, 400, "VALIDATION_FAILED", "Draft media must belong to an existing game.");
+        return;
+      }
+    }
     const admin = response.locals.adminUser as AdminIdentity;
     const packageType = game.packageType ?? (isSingleHtmlEntryPath(game.entryPath) ? "single_html" : "zip_bundle");
     const result = await pool.query<{ id: string }>(
       `INSERT INTO games
         (slug, title, short_description, description, instructions, tags, category_id, entry_path,
          package_type, aspect_ratio, orientation, inputs, languages, difficulty,
-         avg_session_minutes, featured, featured_order, thumbnail_path)
+         avg_session_minutes, featured, featured_order, thumbnail_path, preview_video_path)
        VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8,
-               $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18)
+               $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19)
        RETURNING id`,
       [
         game.slug,
@@ -943,6 +979,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
         game.featured ?? false,
         game.featuredOrder ?? 0,
         game.thumbnailPath ?? null,
+        game.previewVideoPath ?? null,
       ],
     );
     const id = result.rows[0]?.id;
@@ -956,6 +993,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     const result = await pool.query(
       `SELECT g.id, g.slug, g.title, g.short_description AS "shortDescription",
               g.description, g.instructions, g.tags, g.entry_path AS "entryPath",
+              g.thumbnail_path AS "thumbnailPath", g.preview_video_path AS "previewVideoPath",
               g.status, c.name AS category
        FROM games g JOIN categories c ON c.id = g.category_id WHERE g.id = $1`,
       [request.params.id],
@@ -995,6 +1033,27 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       return;
     }
     const game = parsed.data;
+    let hasOwnDraftMedia = false;
+    for (const candidatePath of [game.thumbnailPath, game.previewVideoPath]) {
+      const parsedRef = parseMediaReference(candidatePath);
+      if (parsedRef?.visibility === "draft") {
+        if (parsedRef.gameId !== request.params.id) {
+          sendError(response, 400, "VALIDATION_FAILED", "Draft media must belong to this game.");
+          return;
+        }
+        hasOwnDraftMedia = true;
+      }
+    }
+    if (hasOwnDraftMedia) {
+      const statusCheck = await pool.query<{ status: string }>(
+        "SELECT status FROM games WHERE id = $1 AND status <> 'archived'",
+        [request.params.id],
+      );
+      if (statusCheck.rows[0]?.status === "published") {
+        sendError(response, 400, "VALIDATION_FAILED", "Published games cannot reference private draft media paths.");
+        return;
+      }
+    }
     const admin = response.locals.adminUser as AdminIdentity;
     const packageType = game.packageType ?? (isSingleHtmlEntryPath(game.entryPath) ? "single_html" : "zip_bundle");
     const result = await pool.query(
@@ -1011,6 +1070,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
            featured = COALESCE($17, featured),
            featured_order = COALESCE($18, featured_order),
            thumbnail_path = COALESCE($19, thumbnail_path),
+           preview_video_path = COALESCE($20, preview_video_path),
            validated_at = NULL
        WHERE id = $1 AND status <> 'archived'
        RETURNING id`,
@@ -1034,6 +1094,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
         game.featured ?? null,
         game.featuredOrder ?? null,
         game.thumbnailPath ?? null,
+        game.previewVideoPath ?? null,
       ],
     );
     if (!result.rowCount) {
@@ -1098,6 +1159,7 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     const client = await pool.connect();
     const admin = response.locals.adminUser as AdminIdentity;
     let newlyPublishedAssetId: string | undefined;
+    let newlyPublishedMediaIds: string[] = [];
     try {
       await client.query("BEGIN");
       const result = await client.query<{
@@ -1110,6 +1172,8 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
         tags: unknown;
         category_id: string;
         entry_path: string;
+        thumbnail_path: string | null;
+        preview_video_path: string | null;
         validated_at: Date | null;
       }>("SELECT * FROM games WHERE id = $1 FOR UPDATE", [request.params.id]);
       const game = result.rows[0];
@@ -1135,6 +1199,12 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
           newlyPublishedAssetId = assetId;
         }
       }
+      const mediaPromotion = await promoteMediaForPublish(
+        gameAssetStorage,
+        game.thumbnail_path,
+        game.preview_video_path,
+      );
+      newlyPublishedMediaIds = mediaPromotion.newlyPublishedMediaIds;
       const max = await client.query<{ next_revision: number }>(
         "SELECT COALESCE(max(revision_number), 0) + 1 AS next_revision FROM game_revisions WHERE game_id = $1",
         [game.id],
@@ -1146,6 +1216,8 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
         instructions: game.instructions,
         tags: game.tags,
         categoryId: game.category_id,
+        thumbnailPath: mediaPromotion.nextThumbnailPath,
+        previewVideoPath: mediaPromotion.nextPreviewVideoPath,
       };
       const contentHash = sha256(JSON.stringify({ snapshot, entryPath: game.entry_path }));
       const revision = await client.query<{ id: string }>(
@@ -1158,8 +1230,10 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       if (!revisionId) throw new Error("Revision creation returned no id");
       await client.query(
         `UPDATE games SET active_revision_id = $2, status = 'published',
+          thumbnail_path = $3,
+          preview_video_path = $4,
           published_at = COALESCE(published_at, now()) WHERE id = $1`,
-        [game.id, revisionId],
+        [game.id, revisionId, mediaPromotion.nextThumbnailPath, mediaPromotion.nextPreviewVideoPath],
       );
       if (assetId) {
         await client.query("UPDATE game_assets SET status = 'published' WHERE id = $1", [assetId]);
@@ -1183,6 +1257,16 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
           }));
         }
       }
+      for (const mediaId of newlyPublishedMediaIds) {
+        try {
+          await gameAssetStorage.unpublishPackage(mediaId);
+        } catch {
+          console.error(JSON.stringify({
+            event: "game_media_publish_cleanup_failure",
+            mediaId,
+          }));
+        }
+      }
       throw error;
     } finally {
       client.release();
@@ -1190,27 +1274,21 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
   });
 
   adminRouter.post("/games/:id/unpublish", async (request, response) => {
-    const result = await pool.query<{ id: string; slug: string }>(
-      "UPDATE games SET status = 'unpublished' WHERE id = $1 AND status = 'published' RETURNING id, slug",
-      [request.params.id],
-    );
-    const game = result.rows[0];
-    if (!game) {
+    const admin = response.locals.adminUser as AdminIdentity;
+    const transition = await transitionGameToNonPublished({
+      pool,
+      storage: gameAssetStorage,
+      gameId: request.params.id!,
+      targetStatus: "unpublished",
+      requireCurrentlyPublished: true,
+      auditAction: "game.unpublished",
+      adminUserId: admin.id,
+      auditMetadata: (slug) => ({ slug }),
+    });
+    if (transition.outcome !== "ok") {
       sendError(response, 409, "NOT_PUBLISHED", "This game is not currently published.");
       return;
     }
-    const assets = await pool.query<{ id: string }>(
-      "SELECT id FROM game_assets WHERE game_id = $1 AND status = 'published'",
-      [game.id],
-    );
-    await pool.query(
-      "UPDATE game_assets SET status = 'staged' WHERE game_id = $1 AND status = 'published'",
-      [game.id],
-    );
-    for (const asset of assets.rows) {
-      await unpublishGamePackage(gameAssetStorage, asset.id);
-    }
-    await audit(response.locals.adminUser as AdminIdentity, "game.unpublished", "game", request.params.id!, { slug: game.slug });
     response.json({ unpublished: true });
   });
 
@@ -1229,39 +1307,101 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       sendError(response, 400, "VALIDATION_FAILED", "Choose a valid revision.");
       return;
     }
-    const revision = await pool.query<{ id: string; asset_id: string | null }>(
-      "SELECT id, asset_id FROM game_revisions WHERE game_id = $1 AND id = $2",
-      [request.params.id, body.data.revisionId],
-    );
-    const targetRevision = revision.rows[0];
-    if (!targetRevision) {
-      sendError(response, 404, "REVISION_NOT_FOUND", "That revision does not belong to this game.");
-      return;
-    }
-    if (targetRevision.asset_id) {
-      const asset = await pool.query(
-        "SELECT 1 FROM game_assets WHERE id = $1 AND game_id = $2",
-        [targetRevision.asset_id, request.params.id],
+    const admin = response.locals.adminUser as AdminIdentity;
+    const client = await pool.connect();
+    let newlyPublishedAssetId: string | undefined;
+    let newlyPublishedMediaIds: string[] = [];
+    let committed = false;
+
+    try {
+      await client.query("BEGIN");
+      const currentGameRes = await client.query<{
+        id: string;
+        thumbnail_path: string | null;
+        preview_video_path: string | null;
+      }>(
+        "SELECT id, thumbnail_path, preview_video_path FROM games WHERE id = $1 FOR UPDATE",
+        [request.params.id],
       );
-      if (!asset.rowCount) {
-        sendError(response, 409, "REVISION_ASSET_MISSING", "This revision's game package is unavailable.");
+      const currentGame = currentGameRes.rows[0];
+      const revision = await client.query<{
+        id: string;
+        asset_id: string | null;
+        metadata_snapshot: Record<string, unknown> | null;
+      }>(
+        "SELECT id, asset_id, metadata_snapshot FROM game_revisions WHERE game_id = $1 AND id = $2",
+        [request.params.id, body.data.revisionId],
+      );
+      const targetRevision = revision.rows[0];
+      if (!currentGame || !targetRevision) {
+        await client.query("ROLLBACK");
+        sendError(response, 404, "REVISION_NOT_FOUND", "That revision does not belong to this game.");
         return;
       }
-      await publishGamePackage(gameAssetStorage, targetRevision.asset_id);
-      await pool.query("UPDATE game_assets SET status = 'published' WHERE id = $1", [targetRevision.asset_id]);
+
+      const snapshot = targetRevision.metadata_snapshot ?? {};
+      const hasSnapThumb = Object.prototype.hasOwnProperty.call(snapshot, "thumbnailPath");
+      const hasSnapVideo = Object.prototype.hasOwnProperty.call(snapshot, "previewVideoPath");
+      const candidateThumb = hasSnapThumb
+        ? (typeof snapshot.thumbnailPath === "string" ? snapshot.thumbnailPath : null)
+        : currentGame.thumbnail_path;
+      const candidateVideo = hasSnapVideo
+        ? (typeof snapshot.previewVideoPath === "string" ? snapshot.previewVideoPath : null)
+        : currentGame.preview_video_path;
+
+      if (targetRevision.asset_id) {
+        const asset = await client.query(
+          "SELECT 1 FROM game_assets WHERE id = $1 AND game_id = $2 FOR UPDATE",
+          [targetRevision.asset_id, request.params.id],
+        );
+        if (!asset.rowCount) {
+          await client.query("ROLLBACK");
+          sendError(response, 409, "REVISION_ASSET_MISSING", "This revision's game package is unavailable.");
+          return;
+        }
+        if (await publishGamePackage(gameAssetStorage, targetRevision.asset_id)) {
+          newlyPublishedAssetId = targetRevision.asset_id;
+        }
+        await client.query("UPDATE game_assets SET status = 'published' WHERE id = $1", [targetRevision.asset_id]);
+      }
+
+      const mediaPromotion = await promoteMediaForPublish(gameAssetStorage, candidateThumb, candidateVideo);
+      newlyPublishedMediaIds = mediaPromotion.newlyPublishedMediaIds;
+      const result = await client.query<{ slug: string }>(
+        `UPDATE games
+         SET active_revision_id = $2,
+             status = 'published',
+             thumbnail_path = $3,
+             preview_video_path = $4
+         WHERE id = $1 RETURNING slug`,
+        [request.params.id, targetRevision.id, mediaPromotion.nextThumbnailPath, mediaPromotion.nextPreviewVideoPath],
+      );
+      const game = result.rows[0];
+      if (!game) {
+        throw new Error("Rollback target game disappeared during locked transaction");
+      }
+      await client.query(
+        `INSERT INTO admin_audit_events (admin_user_id, action, target_type, target_id, metadata)
+         VALUES ($1, 'game.rolled_back', 'game', $2, $3::jsonb)`,
+        [admin.id, request.params.id!, JSON.stringify({ slug: game.slug })],
+      );
+      await client.query("COMMIT");
+      committed = true;
+      response.json({ rolledBack: true, revisionId: body.data.revisionId });
+    } catch (error) {
+      if (!committed) {
+        await client.query("ROLLBACK").catch(() => {});
+        if (newlyPublishedAssetId) {
+          await unpublishGamePackage(gameAssetStorage, newlyPublishedAssetId).catch(() => {});
+        }
+        for (const mediaId of newlyPublishedMediaIds) {
+          await gameAssetStorage.unpublishPackage(mediaId).catch(() => {});
+        }
+      }
+      throw error;
+    } finally {
+      client.release();
     }
-    const result = await pool.query<{ slug: string }>(
-      `UPDATE games SET active_revision_id = $2, status = 'published'
-       WHERE id = $1 RETURNING slug`,
-      [request.params.id, targetRevision.id],
-    );
-    const game = result.rows[0];
-    if (!game) {
-      sendError(response, 404, "REVISION_NOT_FOUND", "That revision does not belong to this game.");
-      return;
-    }
-    await audit(response.locals.adminUser as AdminIdentity, "game.rolled_back", "game", request.params.id!, { slug: game.slug });
-    response.json({ rolledBack: true, revisionId: body.data.revisionId });
   });
 
   registerAdminCatalogRoutes({
@@ -1270,6 +1410,52 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     gameAssetStorage,
     sendError,
     audit,
+  });
+
+  registerAdminStudioRoutes({
+    adminRouter,
+    pool,
+    gameAssetStorage,
+    gameUploadLimit,
+    config,
+    sendError,
+    audit,
+  });
+
+  api.get("/thumbnails/:id/:filename", async (request, response) => {
+    const id = z.string().uuid().safeParse(request.params.id);
+    const filename = z.string().regex(THUMBNAIL_FILENAME_REGEX).safeParse(request.params.filename);
+    if (!id.success || !filename.success) {
+      response.status(404).end();
+      return;
+    }
+    await serveStorageMedia({
+      request,
+      response,
+      storage: gameAssetStorage,
+      scope: "published",
+      id: id.data,
+      filename: filename.data,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+  });
+
+  api.get("/preview-videos/:id/:filename", async (request, response) => {
+    const id = z.string().uuid().safeParse(request.params.id);
+    const filename = z.string().regex(PREVIEW_VIDEO_FILENAME_REGEX).safeParse(request.params.filename);
+    if (!id.success || !filename.success) {
+      response.status(404).end();
+      return;
+    }
+    await serveStorageMedia({
+      request,
+      response,
+      storage: gameAssetStorage,
+      scope: "published",
+      id: id.data,
+      filename: filename.data,
+      cacheControl: "public, max-age=31536000, immutable",
+    });
   });
 
   api.use("/admin", adminRouter);

@@ -48,11 +48,15 @@ const PREVIEW_VIDEO_SLUGS = new Set([
 
 /** Returns the static cover image path for a game slug when available locally. */
 export function getGameCoverPath(slug: string, thumbnailPath?: string | null): string | null {
-  if (thumbnailPath && thumbnailPath.startsWith("/")) return thumbnailPath;
+  if (thumbnailPath && thumbnailPath.startsWith("/") && !thumbnailPath.startsWith("//")) return thumbnailPath;
   return COVER_SLUGS.has(slug) ? `/media/covers/${slug}.png` : null;
 }
 
-/** Returns the muted WebM gameplay preview path when recorded for this slug. */
-export function getGamePreviewVideoPath(slug: string): string | null {
+/** Returns the muted MP4/WebM gameplay preview path from DB upload or static slug map. */
+export function getGamePreviewVideoPath(
+  slug: string,
+  previewVideoPath?: string | null,
+): string | null {
+  if (previewVideoPath && previewVideoPath.startsWith("/") && !previewVideoPath.startsWith("//")) return previewVideoPath;
   return PREVIEW_VIDEO_SLUGS.has(slug) ? `/media/previews/${slug}.webm` : null;
 }

@@ -4,13 +4,16 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 const localEnvPath = resolve(process.cwd(), "../../.env");
-if (existsSync(localEnvPath)) {
+if (process.env.NODE_ENV !== "production" && existsSync(localEnvPath)) {
   dotenv.config({ path: localEnvPath });
 }
 
 const apiOrigin = process.env.API_INTERNAL_ORIGIN ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    proxyClientMaxBodySize: "64mb",
+  },
   images: {
     unoptimized: true,
   },

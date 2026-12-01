@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Shrabon Playworks — Game Hosting Service</title>
+    <style>
+      :root {
+        --bg: #070a12;
+        --surface: rgba(15, 23, 42, 0.88);
+        --border: rgba(139, 92, 246, 0.28);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #8b5cf6;
+        --accent-bright: #a78bfa;
+        --ok: #34d399;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background:
+          radial-gradient(circle at 20% 15%, rgba(139, 92, 246, 0.18), transparent 45%),
+          radial-gradient(circle at 80% 85%, rgba(56, 189, 248, 0.12), transparent 45%),
+          var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.6;
+      }
+
+      main {
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 34rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 1.25rem;
+        padding: clamp(1.5rem, 4vw, 2.5rem);
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.55),
+          0 0 40px rgba(139, 92, 246, 0.12);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+      }
+
+      .mark {
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 0.75rem;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(56, 189, 248, 0.18));
+        border: 1px solid rgba(167, 139, 250, 0.45);
+        color: var(--accent-bright);
+        flex-shrink: 0;
+      }
+
+      .brand-name {
+        font-size: 0.95rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent-bright);
+      }
+
+      h1 {
+        margin: 0 0 0.9rem;
+        font-size: clamp(1.5rem, 3.5vw, 2rem);
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.35rem 0.75rem;
+        border-radius: 999px;
+        background: rgba(52, 211, 153, 0.1);
+        border: 1px solid rgba(52, 211, 153, 0.3);
+        color: var(--ok);
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 1.25rem;
+      }
+
+      .dot {
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 50%;
+        background: var(--ok);
+        box-shadow: 0 0 10px var(--ok);
+      }
+
+      p {
+        margin: 0 0 1.5rem;
+        color: var(--muted);
+        font-size: 0.98rem;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+
+      .cta {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 0.7rem 1.2rem;
+        border-radius: 0.75rem;
+        background: linear-gradient(135deg, var(--accent), #6d28d9);
+        color: #ffffff;
+        font-weight: 600;
+        font-size: 0.95rem;
+        text-decoration: none;
+        border: 1px solid rgba(167, 139, 250, 0.45);
+        transition: transform 120ms ease, box-shadow 120ms ease;
+      }
+
+      .cta:hover,
+      .cta:focus-visible {
+        transform: translateY(-1px);
+        box-shadow: 0 8px 24px rgba(139, 92, 246, 0.35);
+        outline: 2px solid var(--accent-bright);
+        outline-offset: 2px;
+      }
+
+      .meta {
+        margin-top: 1.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid rgba(148, 163, 184, 0.14);
+        font-size: 0.82rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card" aria-labelledby="service-title">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="6" x2="10" y1="12" y2="12" />
+              <line x1="8" x2="8" y1="10" y2="14" />
+              <line x1="15" x2="15.01" y1="13" y2="13" />
+              <line x1="18" x2="18.01" y1="11" y2="11" />
+              <rect width="20" height="12" x="2" y="6" rx="2" />
+            </svg>
+          </span>
+          <span class="brand-name">Shrabon Playworks</span>
+        </div>
+
+        <h1 id="service-title">Game Hosting Service</h1>
+
+        <div class="status" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Operational &mdash; Isolated HTML5 Runtime</span>
+        </div>
+
+        <p>
+          This origin is dedicated exclusively to serving sandboxed HTML5 game content for
+          Shrabon Playworks. Game browsing, search, and player pages live on the main portal.
+        </p>
+
+        <div class="actions">
+          <a
+            class="cta"
+            href="https://shrabon-playworks-web.otp-bridge.workers.dev"
+            rel="noopener noreferrer"
+          >
+            Open Shrabon Playworks Portal
+          </a>
+        </div>
+
+        <div class="meta">
+          Cross-origin isolated &bull; Strict CSP &bull; No public catalog or admin endpoints
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

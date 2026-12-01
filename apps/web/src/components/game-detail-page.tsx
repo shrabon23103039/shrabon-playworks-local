@@ -240,6 +240,7 @@ export function GameDetailPage({ slug }: { slug: string }) {
                   slug={slug}
                   categorySlug={game.categorySlug}
                   thumbnailPath={game.thumbnailPath}
+                  previewVideoPath={game.previewVideoPath}
                 />
               </div>
             </section>

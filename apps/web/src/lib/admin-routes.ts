@@ -13,5 +13,8 @@ export const adminRoutes = {
   categories: () => `${ADMIN_BASE_PATH}/categories`,
   tags: () => `${ADMIN_BASE_PATH}/tags`,
   collections: () => `${ADMIN_BASE_PATH}/collections`,
+  media: () => `${ADMIN_BASE_PATH}/media`,
+  analytics: () => `${ADMIN_BASE_PATH}/analytics`,
   auditLog: () => `${ADMIN_BASE_PATH}/audit`,
+  settings: () => `${ADMIN_BASE_PATH}/settings`,
 } as const;

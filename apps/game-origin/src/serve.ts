@@ -110,7 +110,7 @@ function parseS3Config(environment: GameOriginEnvironment): S3StorageConfig | nu
       region,
       bucket,
       accessKeyId: accessKeyId.trim(),
-      secretAccessKey,
+      secretAccessKey: secretAccessKey.trim(),
     };
   } catch {
     return null;
@@ -222,14 +222,20 @@ function createS3BucketReader(config: S3StorageConfig, fetchImpl: typeof fetch):
     const upstream = await fetchImpl(signed.url, {
       method,
       headers: signed.headers,
-      redirect: "error",
+      redirect: "manual",
     });
+    if (upstream.status >= 300 && upstream.status < 400) {
+      await upstream.body?.cancel();
+      console.error(`S3 upstream redirect rejected: ${upstream.status}`);
+      throw new Error(`Upstream object storage redirected (${upstream.status})`);
+    }
     if (upstream.status === 404) {
       await upstream.body?.cancel();
       return null;
     }
     if (!upstream.ok) {
       await upstream.body?.cancel();
+      console.error(`S3 upstream error: ${upstream.status}`);
       throw new Error(`Upstream object storage returned ${upstream.status}`);
     }
     return upstream;

@@ -1,5 +1,5 @@
-import { AdminTagsPage } from "@/components/admin-studio-pages";
+import { StudioTagsPage } from "@/components/studio-pages";
 
 export default function Page() {
-  return <AdminTagsPage />;
+  return <StudioTagsPage />;
 }

@@ -1,4 +1,4 @@
-import { AdminBulkImportPage } from "@/components/admin-studio-pages";
+import { AdminBulkImportPage } from "@/components/studio-pages";
 
 export default function Page() {
   return <AdminBulkImportPage />;
