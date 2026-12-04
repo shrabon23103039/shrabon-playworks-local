@@ -46,7 +46,74 @@ app.use(helmet({
   frameguard: false,
   referrerPolicy: { policy: "no-referrer" },
 }));
+const UUID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const SINGLE_HTML_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data:",
+  "connect-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  `frame-ancestors ${webOrigin}`,
+].join("; ");
+
+function sendSingleHtmlFile(
+  filePath: string,
+  cacheControl: string,
+  response: express.Response,
+  next: express.NextFunction,
+): void {
+  response.setHeader("Content-Security-Policy", SINGLE_HTML_CSP);
+  response.setHeader("Cache-Control", cacheControl);
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.type("text/html; charset=utf-8");
+  response.sendFile(filePath, { dotfiles: "deny", cacheControl: false }, (error) => {
+    if (error && !response.headersSent) {
+      const status = "status" in error ? Number(error.status) : 0;
+      const code = "code" in error ? String(error.code) : "";
+      if (status === 404 || code === "ENOENT") {
+        response.status(404).type("text/plain").send("Not found");
+      } else {
+        next(error);
+      }
+    }
+  });
+}
+
 app.get("/healthz", (_request, response) => response.json({ status: "ok" }));
+app.get("/preview-single/:assetId/:token/index.html", (request, response, next) => {
+  const { assetId, token } = request.params;
+  if (
+    !UUID_PATTERN.test(assetId ?? "") ||
+    !previewTokenSecret ||
+    previewTokenSecret.length < 32 ||
+    !isValidPreviewToken(assetId ?? "", token ?? "", previewTokenSecret)
+  ) {
+    response.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  const filePath = resolve(stagedPackagesDirectory, assetId ?? "", "index.html");
+  if (!filePath.startsWith(`${stagedPackagesDirectory}${sep}`)) {
+    response.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  sendSingleHtmlFile(filePath, "private, no-store", response, next);
+});
+app.get("/single/:assetId/index.html", (request, response, next) => {
+  const { assetId } = request.params;
+  if (!UUID_PATTERN.test(assetId ?? "")) {
+    response.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  const filePath = resolve(publishedPackagesDirectory, assetId ?? "", "index.html");
+  if (!filePath.startsWith(`${publishedPackagesDirectory}${sep}`)) {
+    response.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  sendSingleHtmlFile(filePath, "public, max-age=3600", response, next);
+});
 app.use("/preview/:assetId/:token", (request, response, next) => {
   const { assetId, token } = request.params;
   if (
@@ -112,6 +179,9 @@ app.use("/fonts", express.static(fontDirectory, {
   fallthrough: false,
   maxAge: "1y",
   immutable: true,
+  setHeaders(response) {
+    response.setHeader("Access-Control-Allow-Origin", "*");
+  },
 }));
 app.use(express.static(publicDirectory, {
   dotfiles: "deny",

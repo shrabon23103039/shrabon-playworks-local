@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ZodError } from "zod";
 import { readEnvironment } from "../src/env.js";
 
@@ -49,4 +52,12 @@ test("production storage requires a private-preview signing secret", () => {
       else process.env[key] = value;
     }
   }
+});
+
+test("start script targets compiled dist/src/server.js output", () => {
+  const testDir = dirname(fileURLToPath(import.meta.url));
+  const pkg = JSON.parse(readFileSync(resolve(testDir, "../package.json"), "utf8")) as {
+    scripts?: { start?: string };
+  };
+  assert.equal(pkg.scripts?.start, "node dist/src/server.js");
 });

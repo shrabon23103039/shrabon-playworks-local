@@ -48,6 +48,8 @@ export function clearAuthCookies(response: Response): void {
   response.append("Set-Cookie", `sp_csrf=; ${common}`);
 }
 
+const PACKAGE_ENTRY_REGEX = /^\/(?:packages|single)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/index\.html$/i;
+
 export function isValidGameEntryPath(value: string): boolean {
   return value === "/games/meteor-dash/index.html" ||
     value === "/games/orbit-memory/index.html" ||
@@ -55,8 +57,12 @@ export function isValidGameEntryPath(value: string): boolean {
 }
 
 export function getGamePackageId(value: string): string | null {
-  const match = /^\/packages\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/index\.html$/i.exec(value);
+  const match = PACKAGE_ENTRY_REGEX.exec(value);
   return match?.[1] ?? null;
+}
+
+export function isSingleHtmlEntryPath(value: string): boolean {
+  return /^\/single\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/index\.html$/i.test(value);
 }
 
 export function createGamePreviewToken(

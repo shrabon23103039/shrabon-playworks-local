@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { ArrowUpRight, Heart, Sparkles } from "lucide-react";
 import { useFavorites, useLocale } from "./locale-provider";
-import { GameArtwork } from "./game-artwork";
+import { GameCover } from "./game-cover";
 import { formatDisplayDate, localizedText } from "@/lib/localization";
 import { trackEvent } from "@/lib/api";
 import type { Game } from "@/lib/types";
@@ -11,6 +12,7 @@ import type { Game } from "@/lib/types";
 export function GameCard({ game }: { game: Game }) {
   const { locale, t } = useLocale();
   const { favorites, toggleFavorite } = useFavorites();
+  const [previewActive, setPreviewActive] = useState(false);
   const isFavorite = favorites.includes(game.slug);
   const title = localizedText(game.title, locale);
   const description = localizedText(game.shortDescription, locale);
@@ -18,10 +20,27 @@ export function GameCard({ game }: { game: Game }) {
   const publishedDate = formatDisplayDate(game.publishedAt, locale);
 
   return (
-    <article className="game-card">
+    <article
+      className="game-card"
+      onMouseEnter={() => setPreviewActive(true)}
+      onMouseLeave={() => setPreviewActive(false)}
+      onFocus={() => setPreviewActive(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setPreviewActive(false);
+        }
+      }}
+    >
       <div className="game-art">
         <Link className="game-art-link" href={`/games/${game.slug}`} tabIndex={-1} aria-hidden="true">
-          <GameArtwork slug={game.slug} categorySlug={game.categorySlug} />
+          <GameCover
+            slug={game.slug}
+            categorySlug={game.categorySlug}
+            thumbnailPath={game.thumbnailPath}
+            previewVideoPath={game.previewVideoPath}
+            activePreview={previewActive}
+            showMobilePlayAction
+          />
         </Link>
         <span className="art-badge">
           <Sparkles size={13} aria-hidden="true" />

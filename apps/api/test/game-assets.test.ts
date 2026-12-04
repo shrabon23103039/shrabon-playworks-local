@@ -5,9 +5,12 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import {
   GamePackageError,
+  MAX_SINGLE_HTML_BYTES,
   publishGamePackage,
   stageGamePackage,
+  stageSingleHtmlPackage,
   unpublishGamePackage,
+  validateSingleHtml,
 } from "../src/game-assets.js";
 import { LocalGameAssetStorage, type GameAssetStorage } from "../src/game-storage.js";
 
@@ -145,4 +148,100 @@ test("storage failures remain operational errors and do not become validation er
     stageGamePackage(createZip(validEntries()), storage),
     (actual: unknown) => actual === error,
   );
+});
+
+const validSingleHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Test Game</title>
+  <style>body{margin:0;}</style>
+</head>
+<body>
+  <canvas width="360" height="480"></canvas>
+  <script>
+    const lang = new URLSearchParams(location.search).get("lang") || "en";
+    try { localStorage.setItem("pw_test", "1"); } catch {}
+  </script>
+</body>
+</html>`;
+
+test("valid single_html stages, publishes, and unpublishes cleanly", async () => {
+  const storageRoot = await mkdtemp(resolve(tmpdir(), "playworks-single-"));
+  const storage = new LocalGameAssetStorage(storageRoot);
+  try {
+    const staged = await stageSingleHtmlPackage(Buffer.from(validSingleHtml, "utf8"), storage);
+    assert.match(staged.id, /^[0-9a-f-]{36}$/);
+    assert.equal(staged.entryPath, `/single/${staged.id}/index.html`);
+    assert.equal(staged.report.valid, true);
+    assert.deepEqual(staged.report.errors, []);
+    assert.deepEqual(staged.report.warnings, []);
+    await assert.rejects(readFile(resolve(storageRoot, "public", "packages", staged.id, "index.html")));
+
+    await publishGamePackage(storage, staged.id);
+    assert.equal(
+      await readFile(resolve(storageRoot, "public", "packages", staged.id, "index.html"), "utf8"),
+      validSingleHtml,
+    );
+
+    await unpublishGamePackage(storage, staged.id);
+    await assert.rejects(readFile(resolve(storageRoot, "public", "packages", staged.id, "index.html")));
+    assert.equal(
+      await readFile(resolve(storageRoot, "staging", staged.id, "index.html"), "utf8"),
+      validSingleHtml,
+    );
+  } finally {
+    await rm(storageRoot, { recursive: true, force: true });
+  }
+});
+
+test("single_html validator rejects invalid UTF-8, oversized files, external resources, network APIs, and dangerous JS", async () => {
+  const invalidUtf8 = validateSingleHtml(Buffer.from([0xff, 0xfe, 0x00]));
+  assert.equal(invalidUtf8.valid, false);
+  assert.equal(invalidUtf8.checks.utf8, false);
+
+  const oversized = validateSingleHtml(Buffer.alloc(MAX_SINGLE_HTML_BYTES + 1, 0x20));
+  assert.equal(oversized.valid, false);
+  assert.equal(oversized.checks.sizeOk, false);
+
+  const badCases = [
+    validSingleHtml.replace("</head>", '<script src="https://evil.example/x.js"></script></head>'),
+    validSingleHtml.replace("</head>", '<link rel="stylesheet" href="https://evil.example/x.css"></head>'),
+    validSingleHtml.replace("margin:0;", "background:url(https://evil.example/a.png);"),
+    validSingleHtml.replace("</script>", "fetch('/api/steal');</script>"),
+    validSingleHtml.replace("</script>", "new XMLHttpRequest();</script>"),
+    validSingleHtml.replace("</script>", "new WebSocket('wss://evil.example');</script>"),
+    validSingleHtml.replace("</script>", "navigator.sendBeacon('/x');</script>"),
+    validSingleHtml.replace("</script>", "eval('alert(1)');</script>"),
+    validSingleHtml.replace("</script>", "new Function('return 1')();</script>"),
+    validSingleHtml.replace("</script>", "console.log(document.cookie);</script>"),
+    validSingleHtml.replace("</script>", "window.top.location='https://evil.example';</script>"),
+    validSingleHtml.replace("</script>", "window.parent.postMessage('x','*');</script>"),
+    validSingleHtml.replace("</body>", '<iframe src="x"></iframe></body>'),
+    validSingleHtml.replace("</body>", '<object data="x"></object></body>'),
+    validSingleHtml.replace("</body>", '<embed src="x"></body>'),
+    validSingleHtml.replace("</head>", '<script src=https://evil.example/unquoted.js></script></head>'),
+    validSingleHtml.replace("</head>", '<link rel=stylesheet href=https://evil.example/unquoted.css></head>'),
+    validSingleHtml.replace("</head>", '<meta http-equiv="refresh" content="0;url=https://evil.example"></head>'),
+    validSingleHtml.replace("</script>", 'window["fetch"]("/steal");</script>'),
+    validSingleHtml.replace("</script>", 'globalThis["eval"]("1");</script>'),
+    validSingleHtml.replace("</script>", 'document["cookie"];</script>'),
+  ];
+
+  const storageRoot = await mkdtemp(resolve(tmpdir(), "playworks-single-bad-"));
+  const storage = new LocalGameAssetStorage(storageRoot);
+  try {
+    for (const html of badCases) {
+      const report = validateSingleHtml(Buffer.from(html, "utf8"));
+      assert.equal(report.valid, false);
+      assert.ok(report.errors.length > 0);
+      await assert.rejects(
+        stageSingleHtmlPackage(Buffer.from(html, "utf8"), storage),
+        (error: unknown) => error instanceof GamePackageError && error.report?.valid === false,
+      );
+    }
+  } finally {
+    await rm(storageRoot, { recursive: true, force: true });
+  }
 });
