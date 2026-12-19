@@ -4,6 +4,8 @@
 **Scope:** Static source-code and configuration audit against zero-cost (`$0`) hosting candidates (`Cloudflare Workers + OpenNext`, `Render Free`, `Neon Free`, `Cloudflare R2`, `Cloudflare Pages/Workers`).  
 **Constraints Respected:** No source code modified, no provider accounts/databases created, no deployment performed, no payment details requested or entered.
 
+**Status note (2026-12-19):** This is a historical candidate-plan audit, not evidence of the current production plan or provider configuration. The deployed Render plan and health-check settings remain unverified.
+
 ---
 
 ## Executive Verdict
@@ -50,7 +52,7 @@
 - **Startup & Health:**
   - Build: `npm run build --workspace @playworks/api` (`tsc -p tsconfig.json`).
   - Start: `node dist/server.js` (note: `server.ts` reads `process.env.API_PORT`, whereas Render injects `PORT` — a Render start command or env mapping `API_PORT=$PORT` is required).
-  - Health endpoint: `GET /api/v1/healthz` (runs `SELECT 1` and checks `retentionHealthy`).
+  - Health endpoint: `GET /api/v1/healthz` runs `SELECT 1`; retention job state is reported separately in `X-Analytics-Retention` and does not fail readiness by itself.
 - **Native Addons & Runtime:**
   - Uses `argon2@0.45.2` (native C++ binding), `express@5.3.0`, `pg@8.23.1`, `@aws-sdk/client-s3@3.1165.0`, `yauzl@3.4.0`. Runs natively on Render's Linux Node 24 runtime.
 - **CORS, Origin & Cookie Security:**

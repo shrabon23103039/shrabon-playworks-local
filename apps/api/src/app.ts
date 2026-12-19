@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
+import type { AnalyticsRetentionStatus } from "./analytics-retention.js";
 import { registerAdminCatalogRoutes, syncGameTags, type AdminIdentity } from "./admin-catalog-routes.js";
 import { registerAdminStudioRoutes } from "./admin-studio-routes.js";
 import type { readEnvironment } from "./env.js";
@@ -48,7 +49,7 @@ export type CreateApiAppOptions = {
   config: ApiConfig;
   pool: Pool;
   gameAssetStorage: GameAssetStorage;
-  isRetentionHealthy?: () => boolean;
+  getRetentionStatus?: () => AnalyticsRetentionStatus;
 };
 
 const locales = z.object({
@@ -130,7 +131,7 @@ const dummyPasswordHashPromise = argon2.hash(randomBytes(32).toString("hex"), {
 });
 
 export async function createApiApp(options: CreateApiAppOptions): Promise<express.Express> {
-  const { config, pool, gameAssetStorage, isRetentionHealthy = () => true } = options;
+  const { config, pool, gameAssetStorage, getRetentionStatus = () => "disabled" } = options;
   const dummyPasswordHash = await dummyPasswordHashPromise;
   const app = express();
   const api = express.Router();
@@ -173,6 +174,17 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     },
     crossOriginEmbedderPolicy: false,
   }));
+  app.use(
+    ["/api/v1/categories", "/api/v1/tags", "/api/v1/collections", "/api/v1/games"],
+    (_request, response, next) => {
+      response.setHeader("Cache-Control", "no-store");
+      next();
+    },
+  );
+  app.use("/api/v1/admin", (_request, response, next) => {
+    response.setHeader("Cache-Control", "private, no-store");
+    next();
+  });
   app.use(cors({
     origin: config.WEB_ORIGIN,
     credentials: true,
@@ -330,11 +342,10 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
   `;
 
   api.get("/healthz", async (_request, response) => {
+    response.setHeader("Cache-Control", "no-store");
     await pool.query("SELECT 1");
-    if (!isRetentionHealthy()) {
-      sendError(response, 503, "RETENTION_UNHEALTHY", "A required data-retention task is not healthy.");
-      return;
-    }
+    const retentionStatus = getRetentionStatus();
+    response.setHeader("X-Analytics-Retention", retentionStatus);
     response.json({ status: "ok" });
   });
 
@@ -348,7 +359,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
        GROUP BY c.id
        ORDER BY c.sort_order, c.slug`,
     );
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({ categories: result.rows });
   });
 
@@ -361,7 +371,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
        GROUP BY t.id
        ORDER BY "gameCount" DESC, t.slug`,
     );
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({ tags: result.rows });
   });
 
@@ -382,7 +391,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
     );
 
     if (!withGames) {
-      response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
       response.json({
         collections: cols.rows.map((col) => ({
           slug: col.slug,
@@ -433,7 +441,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       }),
     );
 
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({ collections: enriched });
   });
 
@@ -484,7 +491,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
         [col.id],
       );
 
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({
       collection: {
         slug: col.slug,
@@ -544,7 +550,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       `${where} ${orderClause} LIMIT $${values.length - 1} OFFSET $${values.length}`,
       values,
     );
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({
       games: result.rows.map(publicGame),
       page,
@@ -562,7 +567,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       sendError(response, 404, "NOT_FOUND", "This game is not available.");
       return;
     }
-    response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     response.json({ game: publicGame(row) });
   });
 
@@ -679,7 +683,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
   });
 
   api.get("/admin/session", requireAdmin, async (_request, response) => {
-    response.setHeader("Cache-Control", "no-store");
     response.json({ admin: response.locals.adminUser });
   });
 
@@ -690,10 +693,6 @@ export async function createApiApp(options: CreateApiAppOptions): Promise<expres
       requireCsrf(request, response, next);
       return;
     }
-    next();
-  });
-  adminRouter.use((_request, response, next) => {
-    response.setHeader("Cache-Control", "no-store");
     next();
   });
 

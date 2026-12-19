@@ -3,9 +3,9 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { AlertTriangle, Gamepad2, X } from "lucide-react";
 
-export function GameGridSkeleton({ count = 2 }: { count?: number }) {
+export function GameGridSkeleton({ count = 2, label = "Loading" }: { count?: number; label?: string }) {
   return (
-    <div className="game-grid" aria-busy="true" aria-label="Loading">
+    <div className="game-grid" aria-busy="true" aria-label={label}>
       {Array.from({ length: count }).map((_, index) => (
         <div className="game-card skeleton-card" key={index} aria-hidden="true">
           <div className="skeleton-media" />

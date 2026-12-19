@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { apiRequest } from "@/lib/api";
+import { loadHomePageCatalog } from "@/lib/home-page-catalog";
 import { localizedText } from "@/lib/localization";
 import type { Category, Game, PublicCollection } from "@/lib/types";
 import { useFavorites, useLocale } from "./locale-provider";
@@ -24,18 +24,27 @@ import { GameGrid } from "./game-grid";
 import { SiteShell } from "./site-shell";
 import { EmptyState, GameGridSkeleton } from "./ui-primitives";
 
-type CatalogResponse = { games: Game[] };
-type CategoryResponse = { categories: Category[] };
-type CollectionsResponse = { collections: PublicCollection[] };
 type HomeState = {
   attempt: number;
-  status: "loading" | "ready" | "error";
+  gamesStatus: "loading" | "ready" | "error";
+  categoriesStatus: "loading" | "ready" | "error";
+  collectionsStatus: "loading" | "ready" | "error";
   games: Game[];
   categories: Category[];
   collections: PublicCollection[];
-  gamesFailed: boolean;
-  categoriesFailed: boolean;
 };
+
+function initialHomeState(attempt: number): HomeState {
+  return {
+    attempt,
+    gamesStatus: "loading",
+    categoriesStatus: "loading",
+    collectionsStatus: "loading",
+    games: [],
+    categories: [],
+    collections: [],
+  };
+}
 
 function CategoryIcon({ slug }: { slug: string }) {
   if (slug === "arcade") return <Zap size={20} aria-hidden="true" />;
@@ -47,48 +56,41 @@ export function HomePage() {
   const { locale, t } = useLocale();
   const { favorites, recentSlugs, clearRecentPlays } = useFavorites();
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<HomeState>({
-    attempt: 0,
-    status: "loading",
-    games: [],
-    categories: [],
-    collections: [],
-    gamesFailed: false,
-    categoriesFailed: false,
-  });
+  const [state, setState] = useState<HomeState>(() => initialHomeState(0));
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([
-      apiRequest<CatalogResponse>("/games?limit=24"),
-      apiRequest<CategoryResponse>("/categories"),
-      apiRequest<CollectionsResponse>("/collections?withGames=true"),
-    ]).then(([gamesResult, categoryResult, collectionsResult]) => {
+    const controller = new AbortController();
+    const updateState = (changes: Partial<HomeState>) => {
       if (!active) return;
-      const games = gamesResult.status === "fulfilled" ? gamesResult.value.games : [];
-      const categories = categoryResult.status === "fulfilled" ? categoryResult.value.categories : [];
-      const collections = collectionsResult.status === "fulfilled" ? collectionsResult.value.collections : [];
-      const gamesFailed = gamesResult.status === "rejected";
-      const categoriesFailed = categoryResult.status === "rejected";
-      setState({
+      setState((current) => ({
+        ...(current.attempt === retry ? current : initialHomeState(retry)),
+        ...changes,
         attempt: retry,
-        status: gamesFailed && categoriesFailed ? "error" : "ready",
-        games,
-        categories,
-        collections,
-        gamesFailed,
-        categoriesFailed,
-      });
+      }));
+    };
+
+    void loadHomePageCatalog(controller.signal, {
+      gamesLoaded: (games) => updateState({ gamesStatus: "ready", games }),
+      gamesFailed: () => updateState({ gamesStatus: "error" }),
+      categoriesLoaded: (categories) => updateState({ categoriesStatus: "ready", categories }),
+      categoriesFailed: () => updateState({ categoriesStatus: "error" }),
+      collectionsLoaded: (collections) => updateState({ collectionsStatus: "ready", collections }),
+      collectionsFailed: () => updateState({ collectionsStatus: "error" }),
     });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [retry]);
 
-  const loading = state.attempt !== retry || state.status === "loading";
-  const games = state.games;
-  const categories = state.categories;
-  const collections = state.collections;
+  const currentState = state.attempt === retry ? state : initialHomeState(retry);
+  const gamesLoading = currentState.gamesStatus === "loading";
+  const categoriesLoading = currentState.categoriesStatus === "loading";
+  const collectionsLoading = currentState.collectionsStatus === "loading";
+  const games = currentState.games;
+  const categories = currentState.categories;
+  const collections = currentState.collections;
   const featuredGames = useMemo(() => games.filter((game) => game.featured), [games]);
   const spotlight = featuredGames[0] ?? games[0] ?? null;
   const spotlightTitle = spotlight ? localizedText(spotlight.title, locale).text : "";
@@ -136,7 +138,7 @@ export function HomePage() {
             <div className="portal-meta-line">
               <span><BadgeCheck size={15} aria-hidden="true" />{t("original")}</span>
               <span><ShieldCheck size={15} aria-hidden="true" />{t("html5Sandbox")}</span>
-              {!loading && !state.gamesFailed && (
+              {!gamesLoading && currentState.gamesStatus !== "error" && (
                 <span>
                   <Gamepad2 size={15} aria-hidden="true" />
                   {games.length} {games.length === 1 ? t("gameCountSingle") : t("gamesCountLabel")}
@@ -245,9 +247,9 @@ export function HomePage() {
               <ArrowRight size={15} aria-hidden="true" />
             </Link>
           </div>
-          {loading ? (
-            <GameGridSkeleton count={2} />
-          ) : state.gamesFailed ? (
+          {gamesLoading ? (
+            <GameGridSkeleton count={2} label={t("loading")} />
+          ) : currentState.gamesStatus === "error" ? (
             <EmptyState
               role="alert"
               icon={<RefreshCw size={24} />}
@@ -264,6 +266,33 @@ export function HomePage() {
             <EmptyState message={t("emptyGames")} />
           )}
         </section>
+
+        {collectionsLoading && (
+          <section className="section-block" aria-labelledby="collections-loading-title">
+            <div className="section-heading">
+              <div>
+                <span className="section-eyebrow">{t("collectionsHeading")}</span>
+                <h2 id="collections-loading-title">{t("collectionsHeading")}</h2>
+              </div>
+            </div>
+            <GameGridSkeleton count={2} label={t("loading")} />
+          </section>
+        )}
+
+        {currentState.collectionsStatus === "error" && !collectionsLoading && (
+          <section className="section-block" aria-label={t("collectionsHeading")}>
+            <EmptyState
+              role="alert"
+              icon={<RefreshCw size={24} />}
+              message={t("collectionsLoadError")}
+              action={(
+                <button className="button button-secondary" type="button" onClick={() => setRetry((value) => value + 1)}>
+                  {t("retry")}
+                </button>
+              )}
+            />
+          </section>
+        )}
 
         {collections.filter((col) => (col.games?.length ?? 0) > 0).map((col) => (
           <section className="section-block" key={col.slug} aria-labelledby={`col-${col.slug}`}>
@@ -315,12 +344,12 @@ export function HomePage() {
               <ArrowRight size={15} aria-hidden="true" />
             </Link>
           </div>
-          {loading ? (
-            <div className="category-grid" aria-busy="true">
+          {categoriesLoading ? (
+            <div className="category-grid" aria-busy="true" aria-label={t("loading")}>
               <div className="category-tile" aria-hidden="true"><div className="skeleton-line medium" /></div>
               <div className="category-tile" aria-hidden="true"><div className="skeleton-line medium" /></div>
             </div>
-          ) : state.categoriesFailed ? (
+          ) : currentState.categoriesStatus === "error" ? (
             <EmptyState
               role="alert"
               icon={<RefreshCw size={24} />}
@@ -349,7 +378,7 @@ export function HomePage() {
               ))}
             </div>
           ) : (
-            <EmptyState message={t("emptyGames")} />
+            <EmptyState message={t("emptyCategories")} />
           )}
         </section>
       </div>
