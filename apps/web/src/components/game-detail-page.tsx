@@ -40,9 +40,12 @@ export function GameDetailPage({ slug }: { slug: string }) {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const { game: found } = await apiRequest<GameResponse>(`/games/${encodeURIComponent(slug)}`);
+        const { game: found } = await apiRequest<GameResponse>(`/games/${encodeURIComponent(slug)}`, {
+          signal: controller.signal,
+        });
         if (!active) return;
         setState({
           slug,
@@ -56,9 +59,11 @@ export function GameDetailPage({ slug }: { slug: string }) {
         const [relatedResult, recommendedResult] = await Promise.allSettled([
           apiRequest<GamesResponse>(
             `/games?${new URLSearchParams({ category: found.categorySlug ?? "", exclude: slug, limit: "4" })}`,
+            { signal: controller.signal },
           ),
           apiRequest<GamesResponse>(
             `/games?${new URLSearchParams({ featured: "true", exclude: slug, limit: "8" })}`,
+            { signal: controller.signal },
           ),
         ]);
         if (!active) return;
@@ -92,6 +97,7 @@ export function GameDetailPage({ slug }: { slug: string }) {
     })();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [slug, retry]);
 

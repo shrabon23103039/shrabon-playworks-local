@@ -10,7 +10,7 @@ PostgreSQL proposed. Exact DDL and migrations require implementation review. API
 **game_revisions**: id UUID PK, game_id FK, revision_number, asset_manifest JSONB, entry_path, content_hash, status, created_by FK, created_at, published_at; unique(game_id, revision_number); published revisions immutable.
 **game_assets**: id UUID PK, game_id FK, revision_id nullable FK, object_key unique, sanitized filename, mime_type, size_bytes, sha256, asset_role, created_at.
 **admin_audit_events**: id UUID PK, admin_user_id nullable FK, action, target_type, target_id nullable, redacted metadata JSONB, created_at.
-**analytics_events** (if PostgreSQL used): id UUID PK, event_type, game_id nullable, coarse properties, event_time. No persistent visitor ID, fingerprint or raw IP retention.
+**analytics_events**: proposed option only; not implemented. Current migrations contain no raw-event table, and the API writes directly to daily aggregates. If raw events are introduced later, they must follow the approved 90-day maximum and contain no persistent visitor ID, fingerprint or raw IP.
 **daily_analytics_aggregates**: date, game_id nullable, event_type, count; 365-day retention, approved in the owner's Phase 0 decision reconciliation.
 
 ## Indexes

@@ -1,4 +1,5 @@
 import type { ApiErrorBody } from "./types";
+import { ApiRequestTimeoutError, fetchGetWithRetry } from "./api-request";
 
 export class ApiError extends Error {
   constructor(
@@ -19,12 +20,25 @@ export async function apiRequest<T>(
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const response = await fetch(`/api/v1${path}`, {
+  const request: RequestInit = {
     ...options,
     headers,
     credentials: "same-origin",
     cache: "no-store",
-  });
+  };
+  let response: Response;
+  if ((options.method ?? "GET").toUpperCase() === "GET") {
+    try {
+      response = await fetchGetWithRetry(`/api/v1${path}`, request);
+    } catch (error: unknown) {
+      if (error instanceof ApiRequestTimeoutError) {
+        throw new ApiError("Request timed out. Please try again.", 0, "REQUEST_TIMEOUT");
+      }
+      throw error;
+    }
+  } else {
+    response = await fetch(`/api/v1${path}`, request);
+  }
   if (!response.ok) {
     let detail: ApiErrorBody | undefined;
     try {
