@@ -2,7 +2,7 @@
 
 Implemented API base path: `/api/v1`.
 
-Public `GET /games`, `GET /games/:slug`, and `GET /categories` return published content only. `GET /healthz` checks API/database/retention health. The catalog currently returns a bounded page of games; search/category query parameters are supported by `GET /games`.
+Public `GET /games`, `GET /games/:slug`, and `GET /categories` return published content only. `GET /healthz` checks PostgreSQL connectivity and retains its `{ "status": "ok" }` body whenever PostgreSQL is reachable; `X-Analytics-Retention` reports `pending`, `healthy`, `degraded`, or `disabled` independently. Production aggregate cleanup runs after the listener starts and on its existing 24-hour cadence; a failed run is logged, reported as degraded, and retried after one hour without making an otherwise-ready API instance fail its health check. A failed PostgreSQL probe remains an error response. The catalog currently returns a bounded page of games; search/category query parameters are supported by `GET /games`.
 
 Admin APIs require an authenticated administrator session. Mutations require the matching CSRF cookie/header and same-origin `Origin`. Never expose server-to-server credentials in browser code.
 

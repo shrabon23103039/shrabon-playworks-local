@@ -1,0 +1,72 @@
+[
+  {
+    "slug": "boli-khela-brawl",
+    "title_en": "Boli Khela Brawl",
+    "title_bn": "বলী খেলা ব্রল",
+    "desc_en": "Block, counter and knock out wrestlers in a sunset akhara.",
+    "desc_bn": "সূর্যাস্তের আখড়ায় ব্লক করুন, পাল্টা আঘাত করুন, কুস্তিগিরদের নক-আউট করুন।",
+    "category": "Action",
+    "tags": [
+      "fighting",
+      "wrestling",
+      "bangladesh"
+    ],
+    "controls": "Hold left = block, tap right = punch / Space + Down"
+  },
+  {
+    "slug": "truck-art-rush",
+    "title_en": "Truck Art Rush",
+    "title_bn": "ট্রাক আর্ট রাশ",
+    "desc_en": "Race a truck-art truck down the highway and smash through traffic on nitro.",
+    "desc_bn": "রঙিন ট্রাকে হাইওয়েতে ছুটুন, নাইট্রোতে সব ভেঙে এগোন।",
+    "category": "Racing",
+    "tags": [
+      "racing",
+      "truck-art",
+      "nitro"
+    ],
+    "controls": "Tap left/right or arrow keys"
+  },
+  {
+    "slug": "bengal-tiger-run",
+    "title_en": "Bengal Tiger Run",
+    "title_bn": "বেঙ্গল টাইগার রান",
+    "desc_en": "Run as a Royal Bengal Tiger through the Sundarbans.",
+    "desc_bn": "সুন্দরবনে রয়েল বেঙ্গল টাইগার হয়ে ছুটুন।",
+    "category": "Runner",
+    "tags": [
+      "tiger",
+      "sundarbans",
+      "runner"
+    ],
+    "controls": "Left = jump, right = pounce / Space + X"
+  },
+  {
+    "slug": "lathi-khela",
+    "title_en": "Lathi Khela",
+    "title_bn": "লাঠি খেলা",
+    "desc_en": "Fight off waves of thugs with your lathi at a night mela.",
+    "desc_bn": "রাতের মেলায় লাঠি হাতে গুন্ডাদের ঢেউ ঠেকান।",
+    "category": "Action",
+    "tags": [
+      "beat-em-up",
+      "lathi",
+      "bangladesh"
+    ],
+    "controls": "Tap left/right to swing, middle = spin / A D Space"
+  },
+  {
+    "slug": "nouka-baich",
+    "title_en": "Nouka Baich",
+    "title_bn": "নৌকা বাইচ",
+    "desc_en": "Row your boat to victory in a traditional boat race.",
+    "desc_bn": "ঐতিহ্যবাহী নৌকা বাইচে বৈঠা চালিয়ে জিতুন।",
+    "category": "Racing",
+    "tags": [
+      "boat-race",
+      "tapper",
+      "bangladesh"
+    ],
+    "controls": "Alternate left/right taps / A D"
+  }
+]

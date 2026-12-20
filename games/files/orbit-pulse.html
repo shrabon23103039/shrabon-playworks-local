@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Orbit Pulse</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0b1a;color:#eee;font-family:system-ui,"Noto Sans Bengali","Nirmala UI","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+body{display:flex;align-items:center;justify-content:center}#w{position:relative;width:min(100vw,calc(100vh*.75));aspect-ratio:3/4}
+canvas{width:100%;height:100%;display:block;background:#12122a;border-radius:12px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(11,11,26,.88);border-radius:12px;text-align:center;padding:24px}
+button{background:#7c5cff;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#lg{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px;background:#26264a;z-index:2}
+h1{margin:0;font-size:26px}p{margin:0;color:#b9b9d6;font-size:14px;line-height:1.6;max-width:300px}
+</style></head><body><div id="w"><canvas id="c"></canvas><button id="lg"></button><div id="ov"></div></div><script>
+const G='orbit',T={en:{title:'Orbit Pulse',how:'Tap, click or press Space to jump to the next ring. Time it so no asteroid hits you.'},bn:{title:'অরবিট পালস',how:'পরের কক্ষপথে লাফ দিতে ট্যাপ, ক্লিক বা স্পেস চাপুন। সময় মিলিয়ে গ্রহাণু এড়ান।'}};
+
+const B={en:{over:'Game over',score:'Score',best:'Best',again:'Play again',play:'Play'},bn:{over:'খেলা শেষ',score:'স্কোর',best:'সেরা',again:'আবার খেলুন',play:'খেলুন'}};
+for(const l in B)T[l]={...B[l],...T[l]};
+let L=new URLSearchParams(location.search).get('lang')=='bn'?'bn':'en';
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),W=360,H=480;
+c.width=W;c.height=H;
+const n=v=>L=='bn'?String(v).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]):v,tt=k=>T[L][k];
+let best=0,run=false,sc=0,last=0,ovs=null,ac;
+try{best=+localStorage.getItem('pw_'+G)||0}catch(e){}
+const K={};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow')||e.key==' ')e.preventDefault()});
+addEventListener('keyup',e=>{K[e.key]=0});
+const pt=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+function beep(f=440,d=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function show(h,pf,b){ovs=[h,pf,b];ov.style.display='flex';ov.innerHTML='<h1>'+tt(h)+'</h1><p>'+pf()+'</p><button id="b">'+tt(b)+'</button>';$('b').onclick=start}
+function hide(){ovs=null;ov.style.display='none'}
+function over(){run=false;if(sc>best){best=sc;try{localStorage.setItem('pw_'+G,best)}catch(e){}}show('over',()=>tt('score')+': '+n(sc)+' · '+tt('best')+': '+n(best),'again')}
+function go(step,draw){run=true;last=performance.now();const f=q=>{if(!run)return;const dt=Math.min(.05,(q-last)/1000);last=q;step(dt);draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function ui(){$('lg').textContent=L=='en'?'বাংলা':'EN';document.documentElement.lang=L}
+$('lg').onclick=()=>{L=L=='en'?'bn':'en';ui();if(ovs)show(...ovs)};
+
+const R=[56,96,136,172],CX=180,CY=250,AS=[-.6,.8,-1,1.2];
+let ring,a,rad,ast,t=0;
+function start(){ring=0;a=0;rad=R[0];t=0;sc=0;ast=[1,2,2,3].map((m,k)=>[...Array(m)].map((_,i)=>Math.PI*2*i/m+1.5+k));hide();go(step,draw)}
+function jump(){if(!run)return;ring=(ring+1)%4;sc++;beep(400+ring*120)}
+function step(dt){t+=dt;const m=1+sc/50;a+=1.6*dt*(1+sc/120);rad+=(R[ring]-rad)*Math.min(1,dt*18);
+const sx=CX+Math.cos(a)*rad,sy=CY+Math.sin(a)*rad;
+ast.forEach((g,k)=>{for(let i=0;i<g.length;i++){g[i]+=AS[k]*m*dt;if(Math.hypot(CX+Math.cos(g[i])*R[k]-sx,CY+Math.sin(g[i])*R[k]-sy)<17&&run){beep(110,.3);over()}}})}
+function draw(){x.fillStyle='#12122a';x.fillRect(0,0,W,H);
+x.strokeStyle='rgba(124,92,255,.45)';x.lineWidth=1.5;R.forEach(r=>{x.beginPath();x.arc(CX,CY,r,0,7);x.stroke()});
+const g=x.createRadialGradient(CX-8,CY-8,4,CX,CY,34);g.addColorStop(0,'#ff8fc0');g.addColorStop(1,'#5b2bd9');x.fillStyle=g;x.beginPath();x.arc(CX,CY,32,0,7);x.fill();
+if(!ast)return;
+ast.forEach((q,k)=>q.forEach(v=>{x.fillStyle='#a28bd8';x.strokeStyle='#ff4f9a';x.lineWidth=2;x.beginPath();x.arc(CX+Math.cos(v)*R[k],CY+Math.sin(v)*R[k],10,0,7);x.fill();x.stroke()}));
+x.save();x.translate(CX+Math.cos(a)*rad,CY+Math.sin(a)*rad);x.rotate(a+Math.PI/2);x.shadowColor='#3cc8ff';x.shadowBlur=14;x.fillStyle='#3cc8ff';
+x.beginPath();x.moveTo(0,-10);x.lineTo(7,8);x.lineTo(0,4);x.lineTo(-7,8);x.closePath();x.fill();x.restore();
+x.fillStyle='#fff';x.font='bold 18px system-ui';x.fillText(n(sc),12,28)}
+c.addEventListener('pointerdown',jump);
+addEventListener('keydown',e=>{if(e.key==' '||e.key=='ArrowUp'||e.key=='Enter')jump()});
+
+ui();x.fillStyle='#12122a';x.fillRect(0,0,W,H);show('title',()=>tt('how'),'play');
+</script></body></html>

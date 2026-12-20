@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Kabaddi Dash</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#16311f;color:#eee;font-family:system-ui,"Noto Sans Bengali","Nirmala UI","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+body{display:flex;align-items:center;justify-content:center}#w{position:relative;width:min(100vw,calc(100vh*.75));aspect-ratio:3/4}
+canvas{width:100%;height:100%;display:block;background:#d9b878;border-radius:12px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(22,49,31,.9);border-radius:12px;text-align:center;padding:24px}
+button{background:#2e8bd8;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#lg{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px;background:rgba(0,0,0,.35);z-index:2}
+h1{margin:0;font-size:26px}p{margin:0;color:#b9b9d6;font-size:14px;line-height:1.6;max-width:300px}
+</style></head><body><div id="w"><canvas id="c"></canvas><button id="lg"></button><div id="ov"></div></div><script>
+const G='kabaddi',T={en:{title:'Kabaddi Dash',how:'Hold to run into the enemy half. Steer with your finger, mouse or arrow keys. Touch defenders when they are NOT glowing red, then run home before your breath runs out. 5 raids.',raid:'Raid',pts:'Points',breath:'Breath'},bn:{title:'কাবাডি ডাশ',how:'ধরে রাখলে শত্রুর অর্ধে দৌড়ান। আঙুল, মাউস বা তীর কী দিয়ে দিক ঠিক করুন। ডিফেন্ডার লাল না জ্বললে ছুঁয়ে দিন, তারপর দম ফুরানোর আগে ঘরে ফিরুন। ৫টি রেইড।',raid:'রেইড',pts:'পয়েন্ট',breath:'দম'}};
+
+const B={en:{over:'Game over',score:'Score',best:'Best',again:'Play again',play:'Play'},bn:{over:'খেলা শেষ',score:'স্কোর',best:'সেরা',again:'আবার খেলুন',play:'খেলুন'}};
+for(const l in B)T[l]={...B[l],...T[l]};
+let L=new URLSearchParams(location.search).get('lang')=='bn'?'bn':'en';
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),W=360,H=480;
+c.width=W;c.height=H;
+const n=v=>L=='bn'?String(v).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]):v,tt=k=>T[L][k];
+let best=0,run=false,sc=0,last=0,ovs=null,ac;
+try{best=+localStorage.getItem('pw_'+G)||0}catch(e){}
+const K={};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow')||e.key==' ')e.preventDefault()});
+addEventListener('keyup',e=>{K[e.key]=0});
+const pt=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+function beep(f=440,d=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function show(h,pf,b){ovs=[h,pf,b];ov.style.display='flex';ov.innerHTML='<h1>'+tt(h)+'</h1><p>'+pf()+'</p><button id="b">'+tt(b)+'</button>';$('b').onclick=start}
+function hide(){ovs=null;ov.style.display='none'}
+function over(){run=false;if(sc>best){best=sc;try{localStorage.setItem('pw_'+G,best)}catch(e){}}show('over',()=>tt('score')+': '+n(sc)+' · '+tt('best')+': '+n(best),'again')}
+function go(step,draw){run=true;last=performance.now();const f=q=>{if(!run)return;const dt=Math.min(.05,(q-last)/1000);last=q;step(dt);draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function ui(){$('lg').textContent=L=='en'?'বাংলা':'EN';document.documentElement.lang=L}
+$('lg').onclick=()=>{L=L=='en'?'bn':'en';ui();if(ovs)show(...ovs)};
+
+let P,df,ra,pend,br,hold=0,tx=180,t=0,ent;
+function nr(){P={x:180,y:440};tx=180;pend=0;br=1;ent=0;df=[...Array(5)].map((_,i)=>({x:50+i*65,y:90+(i%2)*55,by:90+(i%2)*55,ph:Math.random()*6,base:50+i*65,sn:0,al:0}))}
+function start(){sc=0;ra=1;t=0;nr();hide();go(step,draw)}
+function lose(){beep(110,.3);ra++;if(ra>5)over();else nr()}
+function step(dt){t+=dt;const up=hold||K[' ']||K.ArrowUp||K.w;let a=0;if(K.ArrowLeft||K.a)a=-1;if(K.ArrowRight||K.d)a=1;if(a)tx=P.x+a*90;
+P.x=Math.max(30,Math.min(330,P.x+(tx-P.x)*Math.min(1,dt*9)));P.y=Math.max(40,Math.min(440,P.y+(up?-170:150)*dt));
+const en=P.y<240;if(en)ent=1;br=Math.max(0,Math.min(1,br+(en?-.2:.4)*dt));
+if(!en&&ent){sc+=pend;beep(880,.2);ra++;if(ra>5)over();else nr();return}
+if(en&&br<=0){lose();return}
+for(const d of df){d.al=Math.sin(t*2.2+d.ph*2)>.3;if(d.sn>0){d.sn-=dt;continue}
+const gx=en?P.x:d.base+Math.sin(t*1.2+d.ph)*40,gy=en?Math.min(215,Math.max(45,P.y-8)):d.by;
+d.x+=(gx-d.x)*dt*(en?.9:3);d.y+=(gy-d.y)*dt*(en?.9:3);
+if(Math.hypot(d.x-P.x,d.y-P.y)<28){if(d.al){lose();return}d.sn=2.5;pend++;beep(660)}}}
+function draw(){x.fillStyle='#d9b878';x.fillRect(0,0,W,H);x.fillStyle='#2e7d4f';x.fillRect(0,0,W,24);x.fillStyle='#e8e0c8';for(let i=0;i<24;i++)x.fillRect(8+i*15,8+(i%3)*4,5,5);
+x.fillStyle='rgba(190,70,40,.12)';x.fillRect(0,24,W,216);x.strokeStyle='#fff';x.lineWidth=3;x.strokeRect(14,30,332,444);x.beginPath();x.moveTo(14,240);x.lineTo(346,240);x.stroke();
+for(const d of df){const al=d.al&&d.sn<=0;x.shadowBlur=al?18:0;x.shadowColor='#ff2d2d';x.fillStyle=d.sn>0?'#888':al?'#ff3b3b':'#f4f4f4';x.beginPath();x.arc(d.x,d.y,14,0,7);x.fill();x.shadowBlur=0}
+x.fillStyle='#1f6fd6';x.strokeStyle='#fff';x.lineWidth=3;x.beginPath();x.arc(P.x,P.y,14,0,7);x.fill();x.stroke();
+x.fillStyle='#3a2a10';x.font='bold 14px system-ui';x.fillText(tt('raid')+' '+n(Math.min(ra,5))+'/'+n(5)+'   '+tt('pts')+' '+n(sc)+(pend?' (+'+n(pend)+')':''),22,52);
+x.fillStyle='rgba(0,0,0,.25)';x.fillRect(22,458,120,8);x.fillStyle=br>.3?'#2fbf71':'#ff3b3b';x.fillRect(22,458,120*br,8);x.font='12px system-ui';x.fillStyle='#3a2a10';x.fillText(tt('breath'),150,466)}
+c.addEventListener('pointerdown',e=>{hold=1;tx=pt(e).x});c.addEventListener('pointermove',e=>{if(hold)tx=pt(e).x});
+addEventListener('pointerup',()=>{hold=0});addEventListener('pointercancel',()=>{hold=0});
+
+ui();x.fillStyle='#d9b878';x.fillRect(0,0,W,H);show('title',()=>tt('how'),'play');
+</script></body></html>

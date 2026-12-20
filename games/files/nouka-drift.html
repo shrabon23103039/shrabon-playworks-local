@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Nouka Drift</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0b1a;color:#eee;font-family:system-ui,"Noto Sans Bengali","Nirmala UI","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+body{display:flex;align-items:center;justify-content:center}#w{position:relative;width:min(100vw,calc(100vh*.75));aspect-ratio:3/4}
+canvas{width:100%;height:100%;display:block;background:#12122a;border-radius:12px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(11,11,26,.88);border-radius:12px;text-align:center;padding:24px}
+button{background:#7c5cff;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#lg{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px;background:#26264a;z-index:2}
+h1{margin:0;font-size:26px}p{margin:0;color:#b9b9d6;font-size:14px;line-height:1.6;max-width:300px}
+</style></head><body><div id="w"><canvas id="c"></canvas><button id="lg"></button><div id="ov"></div></div><script>
+const G='nouka',T={en:{title:'Nouka Drift',how:'Steer with touch, mouse or arrow keys. Stay in the river, catch glowing hilsa, avoid hyacinth and logs.'},bn:{title:'নৌকা ড্রিফট',how:'টাচ, মাউস বা তীর কী দিয়ে নৌকা চালান। নদীতে থাকুন, ইলিশ ধরুন, কচুরিপানা ও গুঁড়ি এড়ান।'}};
+
+const B={en:{over:'Game over',score:'Score',best:'Best',again:'Play again',play:'Play'},bn:{over:'খেলা শেষ',score:'স্কোর',best:'সেরা',again:'আবার খেলুন',play:'খেলুন'}};
+for(const l in B)T[l]={...B[l],...T[l]};
+let L=new URLSearchParams(location.search).get('lang')=='bn'?'bn':'en';
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),W=360,H=480;
+c.width=W;c.height=H;
+const n=v=>L=='bn'?String(v).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]):v,tt=k=>T[L][k];
+let best=0,run=false,sc=0,last=0,ovs=null,ac;
+try{best=+localStorage.getItem('pw_'+G)||0}catch(e){}
+const K={};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow')||e.key==' ')e.preventDefault()});
+addEventListener('keyup',e=>{K[e.key]=0});
+const pt=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+function beep(f=440,d=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function show(h,pf,b){ovs=[h,pf,b];ov.style.display='flex';ov.innerHTML='<h1>'+tt(h)+'</h1><p>'+pf()+'</p><button id="b">'+tt(b)+'</button>';$('b').onclick=start}
+function hide(){ovs=null;ov.style.display='none'}
+function over(){run=false;if(sc>best){best=sc;try{localStorage.setItem('pw_'+G,best)}catch(e){}}show('over',()=>tt('score')+': '+n(sc)+' · '+tt('best')+': '+n(best),'again')}
+function go(step,draw){run=true;last=performance.now();const f=q=>{if(!run)return;const dt=Math.min(.05,(q-last)/1000);last=q;step(dt);draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function ui(){$('lg').textContent=L=='en'?'বাংলা':'EN';document.documentElement.lang=L}
+$('lg').onclick=()=>{L=L=='en'?'bn':'en';ui();if(ovs)show(...ovs)};
+
+let bx,off,t=0,sp,it,tx,spd,fish;
+const cx=y=>180+70*Math.sin((y-off)/105)+28*Math.sin((y-off)/37),hw=()=>105-Math.min(35,t*.8);
+function start(){bx=180;off=0;t=0;sp=0;it=[];tx=null;fish=0;sc=0;hide();go(step,draw)}
+function step(dt){t+=dt;spd=150+Math.min(150,t*4);off+=spd*dt;let a=0;if(K.ArrowLeft||K.a)a=-1;if(K.ArrowRight||K.d)a=1;
+if(tx!==null)bx+=(tx-bx)*Math.min(1,dt*6);bx+=(a*210+Math.sin(t*.9)*35)*dt;
+sp-=dt;if(sp<=0){sp=.55+Math.random()*.5;it.push({y:-20,r:(Math.random()*2-1)*.7,k:Math.random()<.35?2:Math.random()<.5?0:1})}
+for(const o of it){o.y+=spd*dt;o.x=cx(o.y)+o.r*hw();if(!o.d&&Math.hypot(o.x-bx,o.y-400)<24){if(o.k==2){o.d=1;fish++;beep(880)}else{beep(110,.3);over();return}}}
+it=it.filter(o=>o.y<H+30&&!o.d);
+if(Math.abs(bx-cx(400))>hw()-12){beep(110,.3);over();return}sc=fish*5+Math.floor(t)}
+function draw(){x.fillStyle='#1a1136';x.fillRect(0,0,W,H);const h=hw();
+x.fillStyle='#0c2c4e';for(let y=0;y<H;y+=4)x.fillRect(cx(y)-h,y,h*2,4.5);
+x.strokeStyle='rgba(60,200,255,.15)';x.lineWidth=2;for(let i=0;i<8;i++){const y=(i*64+off)%H;x.beginPath();x.moveTo(cx(y)-30,y);x.lineTo(cx(y)+30,y);x.stroke()}
+x.strokeStyle='#3cc8ff';[-1,1].forEach(s=>{x.beginPath();for(let y=0;y<=H;y+=6){const p=cx(y)+s*h;y?x.lineTo(p,y):x.moveTo(p,y)}x.stroke()});
+for(const o of it){if(o.k==2){x.shadowColor='#3cc8ff';x.shadowBlur=14;x.fillStyle='#d8f6ff';x.beginPath();x.ellipse(o.x,o.y,12,6,0,0,7);x.fill();x.beginPath();x.moveTo(o.x+10,o.y);x.lineTo(o.x+20,o.y-6);x.lineTo(o.x+20,o.y+6);x.fill();x.shadowBlur=0}
+else if(o.k==1){x.fillStyle='#8a5a2b';x.fillRect(o.x-24,o.y-6,48,12)}
+else{x.shadowColor='#5dffb0';x.shadowBlur=10;x.fillStyle='#2f9e6a';[[0,0,16],[-10,6,10],[10,5,11]].forEach(q=>{x.beginPath();x.arc(o.x+q[0],o.y+q[1],q[2],0,7);x.fill()});x.shadowBlur=0}}
+x.fillStyle='#ff4f9a';x.beginPath();x.moveTo(bx,372);x.lineTo(bx+14,400);x.lineTo(bx+10,428);x.lineTo(bx-10,428);x.lineTo(bx-14,400);x.closePath();x.fill();
+x.fillStyle='#3cc8ff';x.fillRect(bx-9,396,18,14);x.shadowColor='#ffd86b';x.shadowBlur=14;x.fillStyle='#ffd86b';x.beginPath();x.arc(bx,376,4,0,7);x.fill();x.shadowBlur=0;
+x.fillStyle='#fff';x.font='bold 18px system-ui';x.fillText(n(sc),12,28)}
+c.addEventListener('pointerdown',e=>{tx=pt(e).x});c.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType=='mouse')tx=pt(e).x});
+
+ui();x.fillStyle='#12122a';x.fillRect(0,0,W,H);show('title',()=>tt('how'),'play');
+</script></body></html>

@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Bazaar Stack</title><style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#2b1b4d;color:#eee;font-family:system-ui,"Noto Sans Bengali","Nirmala UI","Segoe UI",sans-serif;overflow:hidden;touch-action:none;user-select:none}
+body{display:flex;align-items:center;justify-content:center}#w{position:relative;width:min(100vw,calc(100vh*.75));aspect-ratio:3/4}
+canvas{width:100%;height:100%;display:block;background:#ff9a5a;border-radius:12px}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(43,27,77,.9);border-radius:12px;text-align:center;padding:24px}
+button{background:#ff7a45;color:#fff;border:0;border-radius:10px;padding:12px 26px;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#lg{position:absolute;top:8px;right:8px;padding:6px 12px;font-size:13px;background:rgba(0,0,0,.35);z-index:2}
+h1{margin:0;font-size:26px}p{margin:0;color:#b9b9d6;font-size:14px;line-height:1.6;max-width:300px}
+</style></head><body><div id="w"><canvas id="c"></canvas><button id="lg"></button><div id="ov"></div></div><script>
+const G='stack',T={en:{title:'Bazaar Stack',how:'Tap to drop the sliding crate. Any overhang gets cut off. Land it perfectly for bonus points. Build the tallest tower!'},bn:{title:'বাজার স্ট্যাক',how:'চলমান বাক্স ফেলতে ট্যাপ করুন। বাইরের অংশ কেটে যাবে। নিখুঁতভাবে বসালে বাড়তি পয়েন্ট। সবচেয়ে উঁচু টাওয়ার বানান!'}};
+
+const B={en:{over:'Game over',score:'Score',best:'Best',again:'Play again',play:'Play'},bn:{over:'খেলা শেষ',score:'স্কোর',best:'সেরা',again:'আবার খেলুন',play:'খেলুন'}};
+for(const l in B)T[l]={...B[l],...T[l]};
+let L=new URLSearchParams(location.search).get('lang')=='bn'?'bn':'en';
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d'),ov=$('ov'),W=360,H=480;
+c.width=W;c.height=H;
+const n=v=>L=='bn'?String(v).replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]):v,tt=k=>T[L][k];
+let best=0,run=false,sc=0,last=0,ovs=null,ac;
+try{best=+localStorage.getItem('pw_'+G)||0}catch(e){}
+const K={};
+addEventListener('keydown',e=>{K[e.key]=1;if(e.key.startsWith('Arrow')||e.key==' ')e.preventDefault()});
+addEventListener('keyup',e=>{K[e.key]=0});
+const pt=e=>{const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H}};
+function beep(f=440,d=.08){try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.05;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function show(h,pf,b){ovs=[h,pf,b];ov.style.display='flex';ov.innerHTML='<h1>'+tt(h)+'</h1><p>'+pf()+'</p><button id="b">'+tt(b)+'</button>';$('b').onclick=start}
+function hide(){ovs=null;ov.style.display='none'}
+function over(){run=false;if(sc>best){best=sc;try{localStorage.setItem('pw_'+G,best)}catch(e){}}show('over',()=>tt('score')+': '+n(sc)+' · '+tt('best')+': '+n(best),'again')}
+function go(step,draw){run=true;last=performance.now();const f=q=>{if(!run)return;const dt=Math.min(.05,(q-last)/1000);last=q;step(dt);draw();requestAnimationFrame(f)};requestAnimationFrame(f)}
+function ui(){$('lg').textContent=L=='en'?'বাংলা':'EN';document.documentElement.lang=L}
+$('lg').onclick=()=>{L=L=='en'?'bn':'en';ui();if(ovs)show(...ovs)};
+
+const BH=22,SK=[[0,50,70],[60,70,60],[130,40,90],[190,80,50],[250,60,80],[300,90,45]],Y=l=>H-40-(l+1)*BH+cam,col=l=>'hsl('+((15+l*22)%360)+',75%,55%)';
+let st,cur,pc,cam=0,fl;
+function nc(){const w=st[st.length-1].w;cur={x:fl%2?W-w:0,w,d:fl%2?-1:1}}
+function start(){st=[{x:80,w:200}];pc=[];cam=0;sc=0;fl=0;nc();hide();go(step,draw)}
+function drop(){if(!run)return;const tp=st[st.length-1],l=Math.max(cur.x,tp.x),r=Math.min(cur.x+cur.w,tp.x+tp.w),o=r-l;
+if(o<=0){beep(110,.3);over();return}
+if(Math.abs(cur.x-tp.x)<5){st.push({x:tp.x,w:tp.w});sc+=2;beep(900,.12)}
+else{const lv=st.length;if(cur.x<tp.x)pc.push({x:cur.x,w:tp.x-cur.x,lv,o:0,v:0});if(cur.x+cur.w>tp.x+tp.w)pc.push({x:tp.x+tp.w,w:cur.x+cur.w-tp.x-tp.w,lv,o:0,v:0});st.push({x:l,w:o});sc++;beep(500+st.length*8,.08)}
+fl++;nc()}
+function step(dt){cur.x+=cur.d*Math.min(380,140+fl*5)*dt;if(cur.x<0){cur.x=0;cur.d=1}if(cur.x+cur.w>W){cur.x=W-cur.w;cur.d=-1}
+cam+=(Math.max(0,(st.length-8)*BH)-cam)*Math.min(1,dt*5);pc.forEach(p=>{p.v+=900*dt;p.o+=p.v*dt});pc=pc.filter(p=>p.o<400)}
+function draw(){const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#4a2a78');g.addColorStop(.55,'#d9558b');g.addColorStop(1,'#ff9a5a');x.fillStyle=g;x.fillRect(0,0,W,H);
+x.fillStyle='#ffd27a';x.beginPath();x.arc(270,300+cam*.3,40,0,7);x.fill();
+SK.forEach(b=>{x.fillStyle='#2a1844';x.fillRect(b[0],H-40-b[2]+cam*.5,b[1],b[2]+60);x.fillStyle='#ffd27a';for(let i=0;i<3;i++)x.fillRect(b[0]+8+i*18,H-30-b[2]+cam*.5+(i%2)*12,6,8)});
+x.fillStyle='#2a1844';x.fillRect(0,H-40+cam,W,80);
+st.forEach((b,l)=>{x.fillStyle=col(l);x.fillRect(b.x,Y(l),b.w,BH-1);x.strokeStyle='rgba(0,0,0,.25)';x.strokeRect(b.x+1,Y(l)+1,b.w-2,BH-3)});
+pc.forEach(p=>{x.fillStyle=col(p.lv);x.fillRect(p.x,Y(p.lv)+p.o,p.w,BH-1)});
+x.fillStyle=col(st.length);x.fillRect(cur.x,Y(st.length),cur.w,BH-1);
+x.fillStyle='#fff';x.font='bold 22px system-ui';x.shadowColor='#0008';x.shadowBlur=4;x.fillText(n(sc),14,34);x.shadowBlur=0}
+c.addEventListener('pointerdown',drop);addEventListener('keydown',e=>{if(e.key==' '||e.key=='Enter'||e.key=='ArrowDown')drop()});
+
+ui();x.fillStyle='#ff9a5a';x.fillRect(0,0,W,H);show('title',()=>tt('how'),'play');
+</script></body></html>

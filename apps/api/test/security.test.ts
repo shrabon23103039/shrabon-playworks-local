@@ -32,6 +32,9 @@ test("game entries are restricted to built-ins or immutable package identifiers"
   assert.equal(isValidGameEntryPath("/games/meteor-dash/index.html"), true);
   assert.equal(isValidGameEntryPath("/games/orbit-memory/index.html"), true);
   assert.equal(isValidGameEntryPath("/packages/123e4567-e89b-42d3-a456-426614174000/index.html"), true);
+  assert.equal(isValidGameEntryPath("/single/123e4567-e89b-42d3-a456-426614174000/index.html"), true);
+  assert.equal(isValidGameEntryPath("/single/not-a-uuid/index.html"), false);
+  assert.equal(isValidGameEntryPath("/single/123e4567-e89b-42d3-a456-426614174000/other.js"), false);
   assert.equal(isValidGameEntryPath("../../admin/index.html"), false);
   assert.equal(isValidGameEntryPath("https://example.invalid/game.html"), false);
   assert.equal(isValidGameEntryPath("/games/meteor-dash/../admin.html"), false);

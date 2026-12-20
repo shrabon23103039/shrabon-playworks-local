@@ -83,3 +83,30 @@
 3. Configure and real-test private R2/Pages delivery if the free plan and account are eligible.
 4. Complete production DB roles, backup/restore, contact delivery, monitoring, accessibility, performance, and secret-scan gates.
 5. Deploy only when all gates pass.
+
+## Cold-start optimization — Stage 1 (complete)
+- [x] Add sanitized API startup timing logs for configuration completion, application initialization, PostgreSQL readiness, listener start, and total startup duration. Aggregate cleanup duration is logged separately after the listener starts.
+- [x] Apply `no-store` to mutable public catalog responses and `private, no-store` to admin responses before authorization.
+- [x] Add API cache-header regression tests for public catalog responses and authorized/unauthorized/admin-error responses, including an authenticated internal HTTP 500.
+- [x] Apply scoped same-major dependency resolutions for the selected minimatch and ws development-tool advisories; verify no high/critical or production advisories remain.
+
+## Cold-start optimization — Stage 2 (implemented locally; not deployed)
+- [x] Preserve the PostgreSQL readiness probe before listening; move only the 365-day aggregate cleanup off the listener critical path.
+- [x] Keep the production cleanup query and 24-hour cadence unchanged; serialize cleanup runs, log sanitized outcomes, expose retention state via `X-Analytics-Retention`, and retry failed runs after one hour.
+- [x] Keep `/healthz` response JSON compatible and no-store; a successful PostgreSQL probe remains HTTP 200 while retention state is exposed in `X-Analytics-Retention`. A failed PostgreSQL probe remains an error response.
+- [x] Apply a 12-second timeout to each complete API GET response (headers and body) and cap retries at one; honor short `Retry-After`, avoid retrying rate-limited responses without it, and preserve caller cancellation.
+- [x] Leave mutations/uploads, database pool settings, Neon configuration, and provider plans unchanged; no keep-alive traffic or dependency upgrades were introduced.
+
+## Cold-start optimization — Stage 3 (implemented locally; not deployed)
+- [x] Keep the Next.js homepage API-independent during initial render; render games/categories independently as their API responses arrive.
+- [x] Defer the non-critical collections request until primary catalog requests settle; abort outstanding reads on retry/unmount and show translated collection loading/error/retry states.
+- [x] Preserve user-triggered game iframe loading on the isolated game origin; launch does not wait for analytics POST completion.
+- [x] Do not add public edge caching: publish, unpublish, archive, restore, and deletion do not have a verified immediate cache-invalidation mechanism. Keep mutable catalogs `no-store` and admin responses `private, no-store`.
+
+## Cold-start implementation limits
+- The repository deployment plan/runbook specifies `/api/v1/healthz` for Render. [Render's health-check documentation](https://render.com/docs/health-checks) says repeated failed checks stop routing after 15 seconds and restart an active instance after 60 seconds; the actual dashboard configuration remains unverified. Retention degradation therefore remains observable in logs and `X-Analytics-Retention` without failing the database-readiness check.
+- Render plan, provider logs/actual health-check configuration, Neon compute state, and pooled-vs-direct production connection configuration were not verified. Do not infer the Render tier or attribute cold latency to a provider without that evidence.
+- Final samples and the unverified cold state are recorded in `docs/EXECUTION_STATE.md`: API health first sample 19.468 s, subsequent 0.132 s; the long delay occurred after TLS, but provider logs/DB state cannot distinguish Render startup from PostgreSQL readiness. The current public API catalog response still advertises `public, max-age=60, stale-while-revalidate=120` (`CF-Cache-Status: DYNAMIC`), unlike local `no-store` source; no production deployment occurred.
+- Final audit passed 73 workspace tests, typecheck, lint, build, and `git diff --check`. The workspace audit retains four moderate package-path findings for one Terser advisory `GHSA-6jpm-p5cq-9q44`, all in web build tooling; production audit is clean. The owner's temporary acceptance is recorded in `docs/EXECUTION_STATE.md`; the finding remains unresolved.
+- No production configuration was changed. Local implementation is ready for owner review, not production release; verify the deployed cache policy, provider health-check configuration, plan/logs, Neon compute behavior, and remaining release gates before deployment.
+- Stage completion is local technical work only. Owner deployment approval and all existing production release gates remain required.

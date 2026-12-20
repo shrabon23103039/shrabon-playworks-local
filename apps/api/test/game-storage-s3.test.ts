@@ -94,12 +94,31 @@ async function makeS3Fixture() {
       if ((request.method === "GET" || request.method === "HEAD") && key) {
         const stored = objects.get(key);
         if (!stored) {
-          respond(response, 404, "<Error><Code>NoSuchKey</Code></Error>");
+          respond(response, 404, request.method === "HEAD" ? "" : "<Error><Code>NoSuchKey</Code></Error>");
           return;
         }
         response.setHeader("Content-Type", stored.contentType);
         response.setHeader("Cache-Control", stored.cacheControl);
-        respond(response, 200, request.method === "HEAD" ? "" : stored.body.toString("utf8"));
+        response.setHeader("Accept-Ranges", "bytes");
+        const rangeHeader = typeof request.headers.range === "string" ? request.headers.range : undefined;
+        if (rangeHeader) {
+          const match = /^bytes=(\d+)-(\d+)$/.exec(rangeHeader.trim());
+          if (!match) {
+            respond(response, 416);
+            return;
+          }
+          const start = Number(match[1]);
+          const end = Math.min(Number(match[2]), stored.body.length - 1);
+          const slice = stored.body.subarray(start, end + 1);
+          response.statusCode = 206;
+          response.setHeader("Content-Range", `bytes ${start}-${end}/${stored.body.length}`);
+          response.setHeader("Content-Length", String(slice.length));
+          response.end(request.method === "HEAD" ? "" : slice);
+          return;
+        }
+        response.setHeader("Content-Length", String(stored.body.length));
+        response.statusCode = 200;
+        response.end(request.method === "HEAD" ? "" : stored.body);
         return;
       }
       respond(response, 200, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
@@ -207,6 +226,63 @@ test("S3 storage failures surface and partial publication is removed", async () 
     assert.equal([...fixture.objects.keys()].some((key) => key.startsWith(`packages/${assetId}/`)), false);
     fixture.failures.copy = false;
     assert.equal((await storage.getStagedObject(assetId, "index.html"))?.body.toString(), indexHtml);
+  } finally {
+    await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("S3 storage supports stat/range streaming for staged and published assets plus legacy backup", async () => {
+  const fixture = await makeS3Fixture();
+  const root = await mkdtemp(resolve(tmpdir(), "playworks-s3-range-"));
+  const source = resolve(root, "source");
+  const stagedId = "123e4567-e89b-42d3-a456-426614174010";
+  const legacyId = "123e4567-e89b-42d3-a456-426614174011";
+  const videoBytes = Buffer.from([
+    0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81,
+    0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0xf2, 0x81,
+  ]);
+  const storage = new S3GameAssetStorage(fixture.client, "test-bucket");
+  try {
+    await mkdir(source);
+    await writeFile(resolve(source, "preview.webm"), videoBytes);
+    await storage.stagePackage(stagedId, source, [{ path: "preview.webm", size: videoBytes.length }]);
+
+    // Staged object stat & range stream work, while published remains null
+    assert.deepEqual(await storage.statStagedObject(stagedId, "preview.webm"), {
+      contentType: "video/webm",
+      size: videoBytes.length,
+    });
+    assert.equal(await storage.statPublishedObject(stagedId, "preview.webm"), null);
+
+    const stagedSlice = await storage.openStagedObjectStream(stagedId, "preview.webm", { start: 4, end: 9 });
+    assert.ok(stagedSlice?.stream);
+    const stagedChunks: Buffer[] = [];
+    for await (const chunk of stagedSlice.stream) stagedChunks.push(Buffer.from(chunk));
+    assert.deepEqual(Buffer.concat(stagedChunks), videoBytes.subarray(4, 10));
+
+    // Promote and verify published range stream
+    await storage.publishPackage(stagedId);
+    const pubInfo = await storage.statPublishedObject(stagedId, "preview.webm");
+    assert.deepEqual(pubInfo, { contentType: "video/webm", size: videoBytes.length });
+    const pubSlice = await storage.openPublishedObjectStream(stagedId, "preview.webm", { start: 0, end: 3 }, pubInfo);
+    assert.ok(pubSlice?.stream);
+    const pubChunks: Buffer[] = [];
+    for await (const chunk of pubSlice.stream) pubChunks.push(Buffer.from(chunk));
+    assert.deepEqual(Buffer.concat(pubChunks), videoBytes.subarray(0, 4));
+
+    // Legacy published-only object gets backed up to staging before unpublish
+    fixture.objects.set(`packages/${legacyId}/preview.webm`, {
+      body: videoBytes,
+      contentType: "video/webm",
+      cacheControl: "public, max-age=31536000, immutable",
+    });
+    assert.equal(await storage.statStagedObject(legacyId, "preview.webm"), null);
+    assert.equal(await storage.ensureStagedFromPublished(legacyId, "preview.webm"), true);
+    assert.deepEqual(await storage.statStagedObject(legacyId, "preview.webm"), {
+      contentType: "video/webm",
+      size: videoBytes.length,
+    });
   } finally {
     await fixture.close();
     await rm(root, { recursive: true, force: true });

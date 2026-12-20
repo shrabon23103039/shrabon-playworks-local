@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Heart, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { apiRequest } from "@/lib/api";
-import type { Category, Game } from "@/lib/types";
+import type { Category, Game, PublicTag } from "@/lib/types";
 import { useFavorites, useLocale } from "./locale-provider";
 import { GameGrid } from "./game-grid";
 import { PageContainer } from "./site-shell";
@@ -13,6 +13,7 @@ import { EmptyState, GameGridSkeleton } from "./ui-primitives";
 
 type CatalogResponse = { games: Game[] };
 type CategoryResponse = { categories: Category[] };
+type TagsResponse = { tags: PublicTag[] };
 
 export function CatalogBrowser({
   initialQuery = "",
@@ -29,8 +30,12 @@ export function CatalogBrowser({
   const pathname = usePathname();
   const [query, setQuery] = useState(initialQuery);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
+  const [tagFilter, setTagFilter] = useState("");
+  const [sort, setSort] = useState<"newest" | "az" | "featured">("newest");
+  const [page, setPage] = useState(1);
   const [games, setGames] = useState<Game[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [tags, setTags] = useState<PublicTag[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -44,14 +49,19 @@ export function CatalogBrowser({
         apiRequest<CatalogResponse>(`/games?${new URLSearchParams({
           ...(submittedQuery ? { q: submittedQuery } : {}),
           ...(categorySlug ? { category: categorySlug } : {}),
-          limit: "48",
+          ...(tagFilter ? { tag: tagFilter } : {}),
+          sort,
+          page: String(page),
+          limit: "24",
         })}`),
         apiRequest<CategoryResponse>("/categories"),
+        apiRequest<TagsResponse>("/tags").catch(() => ({ tags: [] })),
       ])
-        .then(([catalog, categoryResponse]) => {
+        .then(([catalog, categoryResponse, tagsResponse]) => {
           if (!active) return;
           setGames(catalog.games);
           setCategories(categoryResponse.categories);
+          setTags(tagsResponse.tags);
         })
         .catch(() => {
           if (active) setError(true);
@@ -64,7 +74,7 @@ export function CatalogBrowser({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [submittedQuery, categorySlug, retry]);
+  }, [submittedQuery, categorySlug, tagFilter, sort, page, retry]);
 
   const visibleGames = useMemo(
     () => (favoritesOnly ? games.filter((game) => favorites.includes(game.slug)) : games),
@@ -150,20 +160,50 @@ export function CatalogBrowser({
       </section>
 
       {!favoritesOnly && (
-        <nav className="category-row" aria-label={t("categories")}>
-          <Link className={!categorySlug ? "category-chip selected" : "category-chip"} href="/games">
-            {t("allCategories")}
-          </Link>
-          {categories.map((category) => (
-            <Link
-              className={categorySlug === category.slug ? "category-chip selected" : "category-chip"}
-              href={`/category/${category.slug}`}
-              key={category.slug}
-            >
-              {category.name[locale] ?? category.name.en}
+        <>
+          <nav className="category-row" aria-label={t("categories")}>
+            <Link className={!categorySlug ? "category-chip selected" : "category-chip"} href="/games">
+              {t("allCategories")}
             </Link>
-          ))}
-        </nav>
+            {categories.map((category) => (
+              <Link
+                className={categorySlug === category.slug ? "category-chip selected" : "category-chip"}
+                href={`/category/${category.slug}`}
+                key={category.slug}
+              >
+                {category.name[locale] ?? category.name.en}
+              </Link>
+            ))}
+          </nav>
+
+          <div className="admin-filters">
+            {tags.length > 0 && (
+              <select
+                className="admin-filter-select"
+                value={tagFilter}
+                onChange={(e) => { setPage(1); setTagFilter(e.target.value); }}
+                aria-label={t("allTagsFilter")}
+              >
+                <option value="">{t("allTagsFilter")}</option>
+                {tags.map((tag) => (
+                  <option key={tag.slug} value={tag.slug}>
+                    {tag.label?.[locale] ?? tag.label?.en ?? tag.slug}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className="admin-filter-select"
+              value={sort}
+              onChange={(e) => { setPage(1); setSort(e.target.value as typeof sort); }}
+              aria-label={t("sortLabel")}
+            >
+              <option value="newest">{t("sortNewest")}</option>
+              <option value="featured">{t("sortFeatured")}</option>
+              <option value="az">{t("sortAz")}</option>
+            </select>
+          </div>
+        </>
       )}
 
       {favoritesOnly && !storageAvailable && <p className="inline-notice">{t("storageUnavailable")}</p>}

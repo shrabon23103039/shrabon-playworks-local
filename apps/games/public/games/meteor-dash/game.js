@@ -133,24 +133,40 @@ function start() {
   animationFrame = requestAnimationFrame(frame);
 }
 
+function normalizeKey(key) {
+  if (key === "ArrowLeft" || key === "ArrowRight") return key;
+  const lower = key.toLowerCase();
+  if (lower === "a" || lower === "d") return lower;
+  return null;
+}
+
+function setPlayerFromPointer(event) {
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width) return;
+  const rawX = ((event.clientX - bounds.left) / bounds.width) * canvas.width;
+  playerX = Math.max(20, Math.min(canvas.width - 20, rawX));
+}
+
 document.addEventListener("keydown", (event) => {
-  if (["ArrowLeft", "ArrowRight", "a", "d"].includes(event.key)) {
+  const normalized = normalizeKey(event.key);
+  if (normalized) {
     event.preventDefault();
-    keys.add(event.key.toLowerCase() === "arrowleft" ? "ArrowLeft" : event.key.toLowerCase() === "arrowright" ? "ArrowRight" : event.key.toLowerCase());
+    keys.add(normalized);
   }
 });
-document.addEventListener("keyup", (event) => keys.delete(event.key));
+document.addEventListener("keyup", (event) => {
+  const normalized = normalizeKey(event.key);
+  if (normalized) keys.delete(normalized);
+});
+window.addEventListener("blur", () => keys.clear());
 canvas.addEventListener("pointermove", (event) => {
-  if (!active || event.pointerType === "mouse" && event.buttons === 0) return;
-  const bounds = canvas.getBoundingClientRect();
-  playerX = ((event.clientX - bounds.left) / bounds.width) * canvas.width;
+  if (!active || (event.pointerType === "mouse" && event.buttons === 0)) return;
+  setPlayerFromPointer(event);
 });
 canvas.addEventListener("pointerdown", (event) => {
   canvas.setPointerCapture(event.pointerId);
-  if (active) {
-    const bounds = canvas.getBoundingClientRect();
-    playerX = ((event.clientX - bounds.left) / bounds.width) * canvas.width;
-  }
+  if (active) setPlayerFromPointer(event);
 });
+canvas.addEventListener("pointercancel", () => keys.clear());
 startButton.addEventListener("click", start);
 draw();
